@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; connect-src 'self' https:">
+<title>Ritim62</title>
+<link rel="stylesheet" href="../../node_modules/@fontsource/inter/400.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/inter/500.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/inter/600.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/inter/700.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/sora/600.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/sora/700.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/sora/800.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/caveat/600.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="amb amb1" id="amb1"></div>
+<div class="amb amb2" id="amb2"></div>
+
+<div class="titlebar"><span>Ritim62</span></div>
+
+<div class="shell">
+  <aside class="side glass">
+    <div class="brand">
+      <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><defs>
+          <linearGradient id="lgR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF6A5E"/><stop offset=".55" stop-color="#E8231B"/><stop offset="1" stop-color="#A50F0A"/></linearGradient>
+          <linearGradient id="lgG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+          <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#lgR)"/>
+          <rect x="2" y="2" width="60" height="60" rx="18" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="2.5"/>
+          <path d="M8 22 Q8 8 22 8 H42 Q56 8 56 22 Q40 30 8 28 Z" fill="url(#lgG)"/>
+          <path d="M25 44V19.5l20-4V40" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="20.5" cy="44.5" rx="5.6" ry="4.6" transform="rotate(-22 20.5 44.5)" fill="#fff"/>
+          <ellipse cx="40.5" cy="40.5" rx="5.6" ry="4.6" transform="rotate(-22 40.5 40.5)" fill="#fff"/>
+        </svg>
+      </div>
+      <div class="brand-text"><span class="brand-name">Ritim<b>62</b></span><span class="ver" id="verTag">sürüm …</span></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-view="home" class="active"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg>Ana Sayfa</button>
+      <button data-view="now"><svg class="ic" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM10 9l5 3-5 3z"/></svg>Şimdi Çalıyor</button>
+      <button data-view="explore"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM15.5 8.5l-2 5-5 2 2-5z"/></svg>Keşfet</button>
+      <button data-view="moods"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM8.5 14.5s1.2 2 3.5 2 3.5-2 3.5-2M9 9.5h.01M15 9.5h.01"/></svg>Ruh Hâlleri ve Türler</button>
+      <button data-view="spotify" class="nav-sp"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM7.5 9.5c3-1 6.5-.7 9.2.8M8 12.6c2.4-.7 5.1-.4 7.2.8M8.6 15.5c1.8-.5 3.8-.3 5.4.6"/></svg>Spotify</button>
+      <button data-view="library"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4v16M9 4v16M14 4l6 16"/></svg>Kitaplığım</button>
+      <button data-view="settings"><svg class="ic" viewBox="0 0 24 24"><path d="M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>Ayarlar</button>
+    </nav>
+    <div class="side-label">KİTAPLIĞIM</div>
+    <div class="lib-list" id="libList"></div>
+    <button class="acct" id="acct" aria-label="Hesap"></button>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="topbar">
+      <button class="round" id="backBtn" aria-label="Geri"><svg class="ic" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <label class="search glass">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM21 21l-4.3-4.3"/></svg>
+        <input id="searchInput" placeholder="Şarkı, video, sanatçı ara" aria-label="Ara">
+        <kbd>Ctrl K</kbd>
+      </label>
+      <button class="top-avatar" id="topAvatar" aria-label="Hesap"></button>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<footer class="dock glass" id="dock">
+  <div class="dock-left">
+    <div class="dock-art" id="dArt"></div>
+    <div class="dock-meta"><div class="t" id="dTitle">Bir şey çalmıyor</div><div class="a" id="dArtist">Kapaklardan birini seç</div></div>
+    <button class="icon-btn" id="dLike" aria-label="Beğen (Ctrl+L)"><svg class="ic" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg></button>
+  </div>
+  <div class="dock-center">
+    <div class="controls">
+      <button class="icon-btn" id="dShuffle" aria-label="Karıştır (Ctrl+S)"><svg class="ic" viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></button>
+      <button class="icon-btn" id="dPrev" aria-label="Önceki (Ctrl+Sol)"><svg class="ic" viewBox="0 0 24 24"><path d="M19 20L9 12l10-8zM5 19V5"/></svg></button>
+      <button class="play-orb" id="dPlay" aria-label="Oynat / Duraklat (Boşluk)"><svg viewBox="0 0 24 24" id="dPlayIc"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="icon-btn" id="dNext" aria-label="Sonraki (Ctrl+Sağ)"><svg class="ic" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg></button>
+      <button class="icon-btn" id="dRepeat" aria-label="Tekrarla"><svg class="ic" viewBox="0 0 24 24"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
+    </div>
+    <div class="progress">
+      <span id="dTime">0:00</span>
+      <input type="range" id="dSeek" min="0" max="1000" value="0" aria-label="Konum">
+      <span id="dDur">0:00</span>
+    </div>
+  </div>
+  <div class="dock-right">
+    <canvas class="viz-mini" data-viz="mini" aria-hidden="true"></canvas>
+    <span class="eq-label" id="eqLabel">EQ</span>
+    <button class="icon-btn" id="dMute" aria-label="Sessiz (M)"><svg class="ic" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4zM15.5 8.5a5 5 0 0 1 0 7M19 5a9 9 0 0 1 0 14"/></svg></button>
+    <input type="range" id="dVol" min="0" max="100" value="80" class="vol" aria-label="Ses düzeyi">
+    <button class="icon-btn" id="dMini" aria-label="Mini oynatıcı (Ctrl+M)"><svg class="ic" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 12h7v5h-7z"/></svg></button>
+  </div>
+</footer>
+
+<div class="login-bar" id="loginBar" hidden></div>
+<div class="modal-back" id="loginModal" hidden>
+  <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="lmTitle">
+    <div class="logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><defs>
+          <linearGradient id="lgR2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF6A5E"/><stop offset=".55" stop-color="#E8231B"/><stop offset="1" stop-color="#A50F0A"/></linearGradient>
+          <linearGradient id="lgG2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+          <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#lgR2)"/>
+          <rect x="2" y="2" width="60" height="60" rx="18" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="2.5"/>
+          <path d="M8 22 Q8 8 22 8 H42 Q56 8 56 22 Q40 30 8 28 Z" fill="url(#lgG2)"/>
+          <path d="M25 44V19.5l20-4V40" fill="none" stroke="#fff" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="20.5" cy="44.5" rx="5.6" ry="4.6" transform="rotate(-22 20.5 44.5)" fill="#fff"/>
+          <ellipse cx="40.5" cy="40.5" rx="5.6" ry="4.6" transform="rotate(-22 40.5 40.5)" fill="#fff"/>
+        </svg>
+      </div>
+    <h2 id="lmTitle">Google hesabını bağla</h2>
+    <div id="lmBody"></div>
+    <div class="modal-actions"><button class="btn-ghost" id="lmClose">Kapat</button></div>
+  </div>
+</div>
+
+<script src="viz.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

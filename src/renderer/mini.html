@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'">
+<title>Ritim62 Mini</title>
+<link rel="stylesheet" href="../../node_modules/@fontsource/inter/400.css">
+<link rel="stylesheet" href="../../node_modules/@fontsource/inter/700.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#14121E;color:#F4F4F8;font-family:Inter,system-ui,sans-serif;-webkit-app-region:drag;user-select:none}
+.bg{position:fixed;inset:-40px;background:#14121E center/cover;filter:blur(40px) brightness(.45);transform:scale(1.2)}
+.wrap{position:relative;height:100%;padding:14px 16px;display:flex;flex-direction:column;gap:10px;border:1px solid rgba(255,255,255,.1);border-radius:0}
+.top{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#A4A4B8;letter-spacing:.6px}
+.top .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#7CF0A8;margin-right:6px}
+.row{display:flex;align-items:center;gap:14px}
+.art{width:64px;height:64px;border-radius:10px;background:#22222E center/cover;box-shadow:0 10px 20px rgba(0,0,0,.5);flex-shrink:0}
+.t{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a{font-size:12px;color:#A4A4B8;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{flex:1;min-width:0}
+button{-webkit-app-region:no-drag;border:0;background:transparent;color:#D4D4E0;cursor:pointer;display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%}
+button:hover{background:rgba(255,255,255,.08)}
+#pin.on{color:#FF4E45}#pin.on svg{fill:rgba(255,78,69,.35)}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.play{width:44px;height:44px;background:radial-gradient(circle at 35% 28%,#fff 0,#FFD9D6 22%,#FF4E45 68%,#B3170E 100%);box-shadow:0 8px 18px rgba(255,78,69,.5)}
+.play svg{width:18px;height:18px;fill:#2A0603}
+.seek{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:#A4A4B8;-webkit-app-region:no-drag}
+.seek span{min-width:28px;font-variant-numeric:tabular-nums}.seek span:last-child{text-align:right}
+#sk{flex:1;-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;outline:none;cursor:pointer;
+  background:linear-gradient(90deg,#FF4E45 var(--p,0%),rgba(255,255,255,.2) var(--p,0%))}
+#sk::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 8px rgba(255,78,69,.8);opacity:0;transition:opacity .15s}
+.seek:hover #sk::-webkit-slider-thumb,#sk:active::-webkit-slider-thumb,#sk:focus-visible::-webkit-slider-thumb{opacity:1}
+.seek:hover #sk{height:6px}
+.ctrl{display:flex;align-items:center;gap:4px}
+</style>
+</head>
+<body>
+<div class="bg" id="bg"></div>
+<div class="wrap">
+  <div class="top"><span><span class="dot"></span>RİTİM62 · <span id="pinLabel">HER ZAMAN ÜSTTE</span></span>
+    <span style="display:flex">
+      <button id="pin" aria-label="Her zaman üstte: açık" title="Her zaman üstte (aç/kapat)"><svg class="ic" viewBox="0 0 24 24"><path d="M12 17v5M8 3h8l-1 7 3 3H6l3-3z"/></svg></button>
+      <button id="expand" aria-label="Ana pencereyi aç"><svg class="ic" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+      <button id="close" aria-label="Kapat"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </span>
+  </div>
+  <div class="row">
+    <div class="art" id="art"></div>
+    <div class="meta"><div class="t" id="t">Bir şey çalmıyor</div><div class="a" id="a">Ritim62</div><div class="seek"><span id="tc">0:00</span><input type="range" id="sk" min="0" max="1000" value="0" aria-label="Şarkı konumu"><span id="td">0:00</span></div></div>
+    <div class="ctrl">
+      <button id="prev" aria-label="Önceki"><svg class="ic" viewBox="0 0 24 24"><path d="M19 20L9 12l10-8zM5 19V5"/></svg></button>
+      <button id="play" class="play" aria-label="Oynat / Duraklat"><svg viewBox="0 0 24 24" id="pi"><path d="M8 5v14l11-7z"/></svg></button>
+      <button id="next" aria-label="Sonraki"><svg class="ic" viewBox="0 0 24 24"><path d="M5 4l10 8-10 8zM19 5v14"/></svg></button>
+    </div>
+  </div>
+</div>
+<script src="mini.js"></script>
+</body>
+</html>

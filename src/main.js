@@ -1,0 +1,871 @@
+// Ritim62 – YouTube Music için masaüstü oynatıcı (ana süreç)
+// Hazırlayan: CANER62
+'use strict';
+
+const {
+  app, BrowserWindow, WebContentsView, ipcMain, Tray, Menu, nativeImage,
+  globalShortcut, session, shell, screen, safeStorage, clipboard
+} = require('electron');
+const path = require('path');
+const fs = require('fs');
+
+const YTM_URL = 'https://music.youtube.com/';
+const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36';
+const ICON = path.join(__dirname, '..', 'build', 'icon.png');
+
+app.setAppUserModelId('com.caner62.ritim62');
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+
+// ---------------------------------------------------------------- ayarlar
+const DEFAULTS = {
+  eq: { enabled: true, preset: 'Rock', gains: [5, 4, 2, -1, -2, -1, 2, 4, 5, 5] },
+  spatial: true,
+  normalize: true,
+  backgroundPlay: true,
+  tray: true,
+  miniOnTop: true,
+  globalShortcuts: true,
+  startWithWindows: false,
+  volume: 80,
+  mode: 'video',
+  spotifyClientId: '',
+  autoUpdate: true
+};
+const settingsFile = () => path.join(app.getPath('userData'), 'ayarlar.json');
+let settings = { ...DEFAULTS };
+function loadSettings() {
+  try { settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; } catch { settings = { ...DEFAULTS }; }
+}
+function saveSettings() {
+  try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2)); } catch (e) { console.error(e); }
+}
+
+// ---------------------------------------------------------------- pencereler
+let win = null;        // ana pencere (Ahenk arayüzü)
+let ytm = null;        // YouTube Music görünümü (çalma + video)
+let mini = null;       // mini oynatıcı
+let tray = null;
+let quitting = false;
+let loginMode = false;
+let lastVideoRect = null;
+let overlayOpen = false;   // arayüzde açılır pencere varken YouTube Music katmanı gizli kalır
+let lastState = {};
+
+function createMain() {
+  const wa = screen.getPrimaryDisplay().workArea;
+  const W = Math.min(1440, Math.round(wa.width * 0.94)), H = Math.min(900, Math.round(wa.height * 0.94));
+  win = new BrowserWindow({
+    width: W, height: H, x: wa.x + Math.round((wa.width - W) / 2), y: wa.y + Math.round((wa.height - H) / 2),
+    minWidth: Math.min(960, wa.width), minHeight: Math.min(600, wa.height),
+    backgroundColor: '#06060B',
+    title: 'Ritim62',
+    icon: ICON,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#06060B', symbolColor: '#C9C9D6', height: 36 },
+    show: !process.argv.includes('--hidden'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload-ui.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: false
+    }
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // metin kutularında sağ tık menüsü
+  win.webContents.on('context-menu', (_e, p) => {
+    if (!p.isEditable && !p.selectionText) return;
+    Menu.buildFromTemplate([
+      { label: 'Kes', role: 'cut', enabled: p.isEditable && !!p.selectionText },
+      { label: 'Kopyala', role: 'copy', enabled: !!p.selectionText },
+      { label: 'Yapıştır', role: 'paste', enabled: p.isEditable },
+      { type: 'separator' },
+      { label: 'Tümünü seç', role: 'selectAll' }
+    ]).popup({ window: win });
+  });
+
+  // YouTube Music, ayrı bir oturumda ve tam bir Chrome gibi görünerek açılır
+  const ses = session.fromPartition('persist:ytmusic');
+  ses.setUserAgent(CHROME_UA);
+  ytm = new WebContentsView({
+    webPreferences: {
+      session: ses,
+      preload: path.join(__dirname, 'preload-ytm.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: false,
+      backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required'
+    }
+  });
+  ytm.setBackgroundColor('#000000');
+  win.contentView.addChildView(ytm);
+  ytm.setVisible(false);
+  ytm.webContents.setUserAgent(CHROME_UA);
+  ytm.webContents.loadURL(YTM_URL);
+
+  // Google girişi ve YouTube Music dışındaki bağlantılar
+  ytm.webContents.setWindowOpenHandler(({ url }) => {
+    if (/accounts\.google\.com|music\.youtube\.com/.test(url)) { ytm.webContents.loadURL(url); }
+    else { shell.openExternal(url); }
+    return { action: 'deny' };
+  });
+  ytm.webContents.on('did-navigate', async (_e, url) => {
+    if (url.startsWith(YTM_URL)) { await refreshAuth(); }
+  });
+  ytm.webContents.on('dom-ready', () => {
+    ytmEval(KEEPALIVE_JS);
+    sendYtm('eq', eqPayload());
+    sendYtm('volume', settings.volume);
+    sendYtm('mode', settings.mode);
+    sendYtm('embed', !loginMode);
+  });
+
+  win.on('resize', () => win.webContents.send('ui:relayout'));
+  // ana pencere geri gelince / büyütülünce mini oynatıcı kendiliğinden kapanır
+  const closeMiniAuto = () => { if (mini && !mini.isDestroyed()) mini.close(); };
+  win.on('restore', closeMiniAuto);
+  win.on('maximize', closeMiniAuto);
+  win.on('show', closeMiniAuto);
+  // küçültülünce ana pencere gizlenir, sağ altta mini oynatıcı açılır
+  win.on('minimize', (e) => {
+    if (quitting) return;
+    e.preventDefault?.();
+    win.hide();
+    createMini();
+  });
+  win.on('close', (e) => {
+    if (!quitting && settings.backgroundPlay) {
+      e.preventDefault();
+      win.hide();
+      if (tray) tray.displayBalloon?.({ title: 'Ritim62', content: 'Müzik arka planda çalmaya devam ediyor.' });
+    }
+  });
+  win.on('closed', () => { win = null; });
+}
+
+function createMini() {
+  if (mini && !mini.isDestroyed()) { mini.show(); mini.focus(); return; }
+  const wa = screen.getPrimaryDisplay().workArea;
+  mini = new BrowserWindow({
+    width: 400, height: 180, x: wa.x + wa.width - 420, y: wa.y + wa.height - 200,
+    frame: false, resizable: false, alwaysOnTop: settings.miniOnTop, skipTaskbar: false,
+    backgroundColor: '#14121E', title: 'Ritim62 Mini', icon: ICON,
+    webPreferences: { preload: path.join(__dirname, 'preload-ui.js'), contextIsolation: true, sandbox: false }
+  });
+  mini.loadFile(path.join(__dirname, 'renderer', 'mini.html'));
+  mini.on('closed', () => { mini = null; });
+}
+
+function toggleMini() {
+  if (mini && !mini.isDestroyed()) { showMain(); }
+  else { createMini(); if (win && win.isVisible()) win.hide(); }
+}
+
+function showMain() {
+  if (!win) createMain();
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  if (mini && !mini.isDestroyed()) mini.close();
+}
+
+// ---------------------------------------------------------------- video yerleşimi
+function placeYtm() {
+  if (!win || !ytm) return;
+  if (loginMode) {
+    const [w, h] = win.getContentSize();
+    ytm.setBounds({ x: 0, y: 56, width: w, height: Math.max(0, h - 56) });
+    ytm.setVisible(true);
+    return;
+  }
+  const r = lastVideoRect;
+  if (!overlayOpen && r && r.width > 20 && r.height > 20) {
+    ytm.setBounds({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+    ytm.setVisible(true);
+  } else {
+    ytm.setVisible(false);
+  }
+}
+
+// ---------------------------------------------------------------- YouTube Music ile konuşma
+function sendYtm(cmd, arg) {
+  if (ytm && !ytm.webContents.isDestroyed()) ytm.webContents.send('ytm:cmd', { cmd, arg });
+}
+function broadcast(channel, data) {
+  for (const w of [win, mini]) if (w && !w.isDestroyed()) w.webContents.send(channel, data);
+}
+function eqPayload() {
+  return { enabled: settings.eq.enabled, gains: settings.eq.gains, spatial: settings.spatial, normalize: settings.normalize };
+}
+
+ipcMain.on('ytm:levels', (_e, lv) => broadcast('player:levels', lv));
+ipcMain.on('ytm:state', (_e, st) => {
+  lastState = st;
+  broadcast('player:state', st);
+  updateTray();
+});
+
+async function playItem({ videoId, playlistId }) {
+  if (!videoId && !playlistId) return;
+  const js = `(() => {
+    const v = ${JSON.stringify(videoId || null)}, l = ${JSON.stringify(playlistId || null)};
+    const we = {}; if (v) we.videoId = v; if (l) we.playlistId = l;
+    const app = document.querySelector('ytmusic-app');
+    if (!app) return false;
+    try { app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint: { watchEndpoint: we } } })); return true; }
+    catch (e) { return false; }
+  })()`;
+  let ok = false;
+  try { ok = await ytm.webContents.executeJavaScript(js, true); } catch { ok = false; }
+  setTimeout(async () => {
+    let url = '';
+    try { url = ytm.webContents.getURL(); } catch { }
+    const target = videoId ? `v=${videoId}` : `list=${playlistId}`;
+    if (!ok || !url.includes(target)) {
+      const q = new URLSearchParams(); if (videoId) q.set('v', videoId); if (playlistId) q.set('list', playlistId);
+      ytm.webContents.loadURL(`${YTM_URL}watch?${q.toString()}`);
+    }
+  }, 2500);
+}
+
+// ---------------------------------------------------------------- YouTube.js (veri)
+let yt = null;
+let ytLoggedIn = false;
+let InnertubeCls = null;
+
+async function cookieString() {
+  const ses = session.fromPartition('persist:ytmusic');
+  const list = await ses.cookies.get({ domain: '.youtube.com' });
+  return list.map(c => `${c.name}=${c.value}`).join('; ');
+}
+// ---- Google oturumu: cihaz koduyla giriş (google.com/device), jetonlar şifreli saklanır
+const tokenFile = () => path.join(app.getPath('userData'), 'google-oturum.bin');
+function loadTokens() {
+  try {
+    const raw = fs.readFileSync(tokenFile());
+    const txt = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(raw) : raw.toString('utf8');
+    return JSON.parse(txt);
+  } catch { return null; }
+}
+function saveTokens(t) {
+  try {
+    const txt = JSON.stringify(t);
+    fs.writeFileSync(tokenFile(), safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(txt) : Buffer.from(txt, 'utf8'));
+  } catch (e) { console.error('Oturum kaydedilemedi', e); }
+}
+function clearTokens() { try { fs.unlinkSync(tokenFile()); } catch { } }
+
+async function newClient(local = true) {
+  if (!InnertubeCls) InnertubeCls = (await import('youtubei.js')).Innertube;
+  const c = await InnertubeCls.create({ lang: 'tr', location: 'TR', retrieve_player: false, generate_session_locally: local });
+  c.session.on('update-credentials', ({ credentials }) => credentials && saveTokens(credentials));
+  return c;
+}
+// Öneriler, arama, albüm ve listeler oturumsuz istemciyle alınır (Google, TV oturumunu YouTube Music isteklerinde reddediyor)
+let anon = null;
+async function getAnon(reset) {
+  if (!anon || reset) anon = await newClient(!reset);
+  return anon;
+}
+async function withAnon(fn) {
+  try { return await fn(await getAnon()); }
+  catch (e) { console.warn('Tekrar deneniyor', e?.message); return await fn(await getAnon(true)); }
+}
+let authMode = 'none';      // 'cookie' (tarayıcı oturumu) | 'device' (cihaz kodu) | 'none'
+let authAt = 0;
+async function refreshAuth(force) {
+  if (force) accountCache = null;
+  // tarayıcı oturumu: çerezler zamanla yenilendiği için istemci 20 dakikada bir tazelenir
+  if (yt && authMode === 'cookie' && Date.now() - authAt > 20 * 60 * 1000) force = true;
+  try {
+    if (!yt || force) {
+      if (!InnertubeCls) InnertubeCls = (await import('youtubei.js')).Innertube;
+      const cookie = await cookieString();
+      let c = null, logged = false, mode = 'none';
+      if (/(^|; )SAPISID=/.test(cookie)) {
+        c = await InnertubeCls.create({ cookie, lang: 'tr', location: 'TR', retrieve_player: false, generate_session_locally: true });
+        logged = !!c.session.logged_in; mode = logged ? 'cookie' : 'none';
+      }
+      if (!logged) {
+        c = await newClient();
+        const tokens = loadTokens();
+        if (tokens) {
+          try { await c.session.signIn(tokens); logged = !!c.session.logged_in; mode = logged ? 'device' : 'none'; }
+          catch (e) { console.error('Kayıtlı oturum açılamadı', e); }
+        }
+      }
+      yt = c; authAt = Date.now();
+      const changed = logged !== ytLoggedIn || mode !== authMode;
+      ytLoggedIn = logged; authMode = mode;
+      if (changed || force) broadcast('auth:changed', { loggedIn: logged, mode });
+    }
+  } catch (e) { console.error('YouTube.js hazırlanamadı', e); }
+  return yt;
+}
+// Oturum açık ve tarayıcı oturumuysa kişisel istemciyi, değilse oturumsuz istemciyi kullan
+async function withUser(fn) {
+  const c = await refreshAuth();
+  if (authMode === 'cookie' && c) { try { return await fn(c); } catch (e) { console.warn('Kişisel istek başarısız, oturumsuz deneniyor', e?.message); } }
+  return withAnon(fn);
+}
+
+// ---- tarayıcı oturumuyla bağlanma: kullanıcının kendi Chrome'undan kopyaladığı çerez satırı
+function parseCookieText(txt) {
+  let t = String(txt || '').trim();
+  const m = t.match(/(?:^|\n|-H\s+['"]|\^?")cookie\s*:\s*([^\n'"^]+)/i) || t.match(/\s-b\s+['"]([^'"]+)['"]/);
+  if (m) t = m[1];
+  t = t.replace(/^cookie\s*:\s*/i, '').replace(/[\r\n]+/g, ' ').trim();
+  return t.split(/;\s*/).map(p => { const i = p.indexOf('='); return i > 0 ? [p.slice(0, i).trim(), p.slice(i + 1).trim()] : null; })
+    .filter(x => x && /^[\w.\-]+$/.test(x[0]));
+}
+async function connectWithCookie(txt) {
+  const pairs = parseCookieText(txt);
+  if (!pairs.find(([n]) => n === 'SAPISID')) return { ok: false, message: 'Yapıştırılan metinde oturum bilgisi (SAPISID) bulunamadı. “cookie” satırının değerinin tamamını kopyaladığından emin ol.' };
+  const ses = session.fromPartition('persist:ytmusic');
+  const exp = Math.floor(Date.now() / 1000) + 400 * 24 * 3600;
+  for (const [name, value] of pairs) {
+    const host = name.startsWith('__Host-');
+    try {
+      await ses.cookies.set({
+        url: 'https://music.youtube.com/', ...(host ? {} : { domain: '.youtube.com' }), path: '/', name, value,
+        secure: true, httpOnly: /^(SID|HSID|SSID|LOGIN_INFO|__Secure-\dPSID\w*)$/.test(name),
+        sameSite: name.startsWith('__Secure-3P') ? 'no_restriction' : 'unspecified', expirationDate: exp
+      });
+    } catch (e) { console.warn('Çerez yazılamadı', name, e?.message); }
+  }
+  await ses.cookies.flushStore();
+  await refreshAuth(true);
+  if (authMode !== 'cookie') return { ok: false, message: 'Oturum doğrulanamadı. Chrome’da music.youtube.com’da giriş yapmış olduğundan emin olup yeni bir cookie satırı kopyala.' };
+  ytm.webContents.loadURL(YTM_URL);
+  win?.webContents.send('ui:reload');
+  return { ok: true, account: await accountInfo(true) };
+}
+ipcMain.handle('auth:cookie', (_e, txt) => connectWithCookie(txt));
+
+// ---- Chrome eklentisiyle bağlanma: eklenti, kullanıcı düğmeye basınca oturumu yerel olarak buraya gönderir.
+// Yalnızca 127.0.0.1'de dinler, yalnızca Chrome eklentisinden gelen ve bağlanma penceresi açıkken (10 dk) gelen isteği kabul eder.
+const http = require('http');
+let pairUntil = 0;
+function extensionDir() {
+  const dst = path.join(app.getPath('userData'), 'chrome-eklentisi');
+  const src = app.isPackaged ? path.join(process.resourcesPath, 'chrome-eklentisi') : path.join(__dirname, '..', 'extension');
+  try {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const f of fs.readdirSync(src)) fs.copyFileSync(path.join(src, f), path.join(dst, f));
+  } catch (e) { console.error('Eklenti kopyalanamadı', e); }
+  return dst;
+}
+function startPairServer() {
+  const srv = http.createServer((req, res) => {
+    const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
+    const origin = String(req.headers.origin || '');
+    if (req.method !== 'POST' || req.url !== '/ritim62/baglan') return send(404, { ok: false });
+    if (!origin.startsWith('chrome-extension://')) return send(403, { ok: false, message: 'Yalnızca Ritim62 Bağlayıcı eklentisi bağlanabilir.' });
+    if (Date.now() > pairUntil) return send(403, { ok: false, message: 'Ritim62’de Ayarlar → Giriş yap → “Chrome eklentisiyle bağlan” penceresini açıp tekrar dene.' });
+    let body = '';
+    req.on('data', (d) => { body += d; if (body.length > 200000) req.destroy(); });
+    req.on('end', async () => {
+      try {
+        const { cookie } = JSON.parse(body || '{}');
+        const r = await connectWithCookie(cookie);
+        if (r.ok) { pairUntil = 0; win?.webContents.send('login:status', { step: 'done', account: r.account }); showMain(); }
+        send(r.ok ? 200 : 400, { ok: r.ok, message: r.message, name: r.account?.name, email: r.account?.email });
+      } catch (e) { send(500, { ok: false, message: 'Bağlanırken hata oluştu.' }); }
+    });
+  });
+  srv.on('error', (e) => console.error('Eşleştirme sunucusu açılamadı', e?.message));
+  srv.listen(47862, '127.0.0.1');
+}
+ipcMain.handle('ext:prepare', () => { pairUntil = Date.now() + 10 * 60 * 1000; return extensionDir(); });
+ipcMain.on('ext:stop', () => { pairUntil = 0; });
+ipcMain.on('ext:openFolder', () => shell.openPath(extensionDir()));
+ipcMain.on('ext:copyPath', () => clipboard.writeText(extensionDir()));
+ipcMain.on('app:openYtm', () => shell.openExternal('https://music.youtube.com/'));
+ipcMain.on('app:openUrl', (_e, u) => {
+  const ok = ['https://developer.spotify.com/dashboard', 'https://github.com/evanecan/ritim62', 'https://github.com/new'];
+  if (ok.some(x => String(u).startsWith(x))) shell.openExternal(String(u));
+});
+ipcMain.handle('clipboard:write', (_e, t) => { clipboard.writeText(String(t || '')); return true; });
+
+// ---- hangi hesapla girildiği (ad, e-posta, fotoğraf)
+let accountCache = null;
+async function accountInfo(force) {
+  if (!ytLoggedIn || !yt) return { loggedIn: false };
+  if (accountCache && !force) return accountCache;
+  const out = { loggedIn: true, mode: authMode, name: '', email: '', handle: '', photo: '' };
+  try {
+    let info = null;
+    try { info = await yt.account.getInfo(); } catch { info = null; }
+    if (!info || !info.contents) { try { const list = await yt.account.getInfo(true); info = { contents: list, page: list }; } catch { } }
+    if (!info) throw new Error('hesap listesi yok');
+    const raw = JSON.stringify(info.page || info.contents || {});
+    const items = [];
+    const walk = (n) => { if (!n || typeof n !== 'object') return; if (n.account_name) items.push(n); for (const k of Object.keys(n)) { const v = n[k]; if (v && typeof v === 'object') walk(v); } };
+    walk(info.contents);
+    const it = items.find(x => x.is_selected) || items[0];
+    if (it) {
+      out.name = T(it.account_name);
+      out.handle = T(it.channel_handle);
+      const by = T(it.account_byline);
+      if (/@.+\./.test(by)) out.email = by;
+      out.photo = bestThumb({ thumbnail: it.account_photo });
+    }
+    if (!out.email) { const m = raw.match(/[\w.+-]+@[\w-]+\.[\w.-]+/); if (m) out.email = m[0]; }
+  } catch (e) { console.warn('Hesap bilgisi alınamadı', e?.message); out.error = true; }
+  accountCache = out;
+  return out;
+}
+ipcMain.handle('account:get', (_e, force) => accountInfo(force));
+
+let loginBusy = false;
+async function startDeviceLogin() {
+  if (loginBusy) return;
+  loginBusy = true;
+  const send = (d) => win?.webContents.send('login:status', d);
+  try {
+    const c = await newClient();
+    c.session.on('auth-pending', (d) => send({ step: 'code', code: d.user_code, url: d.verification_url, expiresIn: d.expires_in }));
+    c.session.on('auth-error', (err) => send({ step: 'error', message: err?.message || String(err) }));
+    c.session.on('auth', ({ credentials }) => { if (credentials) saveTokens(credentials); });
+    send({ step: 'wait' });
+    await c.session.signIn();
+    yt = c; ytLoggedIn = true; accountCache = null;
+    send({ step: 'done' });
+    broadcast('auth:changed', { loggedIn: true });
+    win?.webContents.send('ui:reload');
+  } catch (e) {
+    send({ step: 'error', message: e?.message || String(e) });
+  } finally { loginBusy = false; }
+}
+
+const T = (x) => (x == null ? '' : (typeof x === 'string' ? x : (x.toString ? x.toString() : String(x))));
+function bestThumb(item) {
+  let arr = null;
+  if (Array.isArray(item?.thumbnail)) arr = item.thumbnail;
+  else if (item?.thumbnail?.contents) arr = item.thumbnail.contents;
+  else if (Array.isArray(item?.thumbnails)) arr = item.thumbnails;
+  else if (item?.thumbnail?.thumbnails) arr = item.thumbnail.thumbnails;
+  if (!arr || !arr.length) return '';
+  const best = [...arr].sort((a, b) => (b.width || 0) - (a.width || 0))[0];
+  let url = best?.url || '';
+  url = url.replace(/=w\d+-h\d+/, '=w544-h544');
+  return url.startsWith('//') ? 'https:' + url : url;
+}
+let moodColors = {};
+function norm(item) {
+  if (!item) return null;
+  const p = item.endpoint?.payload || {};
+  if (item.button_text !== undefined && p.browseId) {
+    return { id: p.params || p.browseId, type: 'mood', title: T(item.button_text), subtitle: '', thumb: '',
+      browseId: p.browseId, params: p.params || '', color: moodColors[p.params] || '' };
+  }
+  const type = item.item_type || (p.videoId ? 'song' : p.playlistId ? 'playlist' : p.browseId ? 'browse' : 'unknown');
+  const id = item.id || p.videoId || p.browseId || p.playlistId || '';
+  if (!id) return null;
+  const artists = (item.artists || item.authors || []).map(a => a.name).filter(Boolean).join(', ');
+  const subtitle = artists || T(item.subtitle) || item.author?.name || '';
+  return {
+    id, type,
+    title: T(item.title) || T(item.name) || '',
+    subtitle,
+    album: item.album?.name || '',
+    duration: item.duration?.text || '',
+    thumb: bestThumb(item),
+    videoId: (type === 'song' || type === 'video' || type === 'non_music_track') ? (p.videoId || id) : (p.videoId || null),
+    playlistId: p.playlistId || (type === 'playlist' ? id.replace(/^VL/, '') : null),
+    browseId: p.browseId || null
+  };
+}
+function itemsOf(section) {
+  const c = section?.contents || section?.items || [];
+  return (Array.isArray(c) ? c : [...c]).map(norm).filter(Boolean);
+}
+function shelves(sections) {
+  return (sections || []).map(s => ({
+    title: T(s.header?.title) || T(s.title) || '',
+    items: itemsOf(s)
+  })).filter(s => s.items.length);
+}
+
+ipcMain.handle('yt:home', async () => {
+  const feed = await withUser(c => c.music.getHomeFeed());
+  return { loggedIn: true, shelves: shelves(feed.sections) };
+});
+// ---- ruh hâlleri ve türler: YouTube Music'in ham "browse" sayfaları
+async function browseParsed(c, browseId, params) {
+  const r = await c.actions.execute('/browse', { browseId, ...(params ? { params } : {}), client: 'YTMUSIC' });
+  const raw = r.data || {};
+  // kutucuk renkleri ham yanıttan alınır
+  (function w(o) {
+    if (!o || typeof o !== 'object') return;
+    const b = o.musicNavigationButtonRenderer;
+    if (b) {
+      const pr = b.clickCommand?.browseEndpoint?.params, col = b.solid?.leftStripeColor;
+      if (pr && col != null) moodColors[pr] = '#' + ((col >>> 0) & 0xFFFFFF).toString(16).padStart(6, '0');
+    }
+    for (const k in o) { const v = o[k]; if (v && typeof v === 'object') w(v); }
+  })(raw);
+  const { Parser } = await import('youtubei.js');
+  return Parser.parseResponse(raw);
+}
+function parsedShelves(parsed) {
+  const memo = parsed?.contents_memo;
+  if (!memo) return [];
+  const sl = (memo.get('SectionList') || [])[0];
+  const secs = sl?.contents ? [...sl.contents] : [];
+  const out = [];
+  const take = (g) => {
+    const items = [...(g?.items || g?.contents || [])].map(norm).filter(Boolean);
+    if (items.length) out.push({ title: T(g.header?.title) || T(g.title) || '', items });
+  };
+  if (secs.length) secs.forEach(take);
+  else for (const t of ['Grid', 'MusicCarouselShelf', 'MusicShelf', 'MusicPlaylistShelf']) (memo.get(t) || []).forEach(take);
+  return out;
+}
+ipcMain.handle('yt:moods', async () => withAnon(async c => ({ shelves: parsedShelves(await browseParsed(c, 'FEmusic_moods_and_genres')) })));
+ipcMain.handle('yt:explore', async () => {
+  const ex = await withAnon(c => c.music.getExplore());
+  let moods = [];
+  try { moods = await withAnon(async c => parsedShelves(await browseParsed(c, 'FEmusic_moods_and_genres'))); } catch (e) { console.warn('Ruh hâlleri alınamadı', e?.message); }
+  const sec = shelves(ex.sections);
+  return { shelves: [...sec.slice(0, 1), ...moods, ...sec.slice(1)] };
+});
+ipcMain.handle('yt:library', async () => {
+  const c = await refreshAuth();
+  if (!ytLoggedIn) return { loggedIn: false, items: [] };
+  try {
+    const lib = await c.music.getLibrary();
+    const items = [];
+    for (const sec of lib.contents || []) items.push(...itemsOf(sec));
+    return { loggedIn: true, items };
+  } catch (e) {
+    console.warn('Kitaplık alınamadı', e?.message);
+    return { loggedIn: true, items: [], needCookie: authMode !== 'cookie', error: authMode === 'cookie' ? 'Kitaplık şu an alınamadı. Bağlantıyı yenilemek için Ayarlar’dan tarayıcı oturumuyla yeniden bağlan.' : 'Cihaz koduyla girişte Google kitaplığa erişim vermiyor. Kitaplığın için tarayıcı oturumuyla bağlan.' };
+  }
+});
+ipcMain.handle('yt:search', async (_e, q) => {
+  const s = await withAnon(c => c.music.search(q));
+  return { shelves: shelves(s.contents) };
+});
+ipcMain.handle('yt:page', async (_e, it) => withUser(c => pageOf(c, it)));
+async function pageOf(c, it) {
+  if (it.type === 'mood') {
+    const sh = parsedShelves(await browseParsed(c, it.browseId, it.params));
+    return { title: it.title, subtitle: 'Ruh hâli ve tür', thumb: '', color: it.color, shelves: sh };
+  }
+  const id = it.browseId || it.id;
+  if (it.type === 'album' || /^MPRE/.test(id)) {
+    const al = await c.music.getAlbum(id);
+    const list = al.url ? new URL(al.url).searchParams.get('list') : null;
+    return {
+      title: T(al.header?.title), subtitle: T(al.header?.subtitle) || T(al.header?.strapline_text_one),
+      thumb: bestThumb(al.header) || it.thumb, playlistId: list,
+      tracks: itemsOf(al).map(t => ({ ...t, thumb: t.thumb || it.thumb, playlistId: list }))
+    };
+  }
+  if (it.type === 'artist' || /^UC/.test(id)) {
+    const ar = await c.music.getArtist(id);
+    return { title: T(ar.header?.title), subtitle: 'Sanatçı', thumb: bestThumb(ar.header) || it.thumb, shelves: shelves(ar.sections) };
+  }
+  const pid = (it.playlistId || id).replace(/^VL/, '');
+  const pl = await c.music.getPlaylist(pid);
+  return {
+    title: T(pl.header?.title), subtitle: T(pl.header?.subtitle) || T(pl.header?.second_subtitle),
+    thumb: bestThumb(pl.header) || it.thumb, playlistId: pid,
+    tracks: (pl.items || []).map(norm).filter(Boolean).map(t => ({ ...t, playlistId: pid }))
+  };
+}
+
+// ---------------------------------------------------------------- otomatik güncelleme (GitHub Releases)
+// Yeni sürüm github.com/evanecan/ritim62 üzerinde yayınlanınca uygulama indirir ve sorar.
+let updStatus = { state: 'idle' };
+let updater = null;
+function setUpd(st) { updStatus = { ...st, at: Date.now() }; broadcast('update:status', updStatus); }
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  try {
+    updater = require('electron-updater').autoUpdater;
+    updater.autoDownload = true;
+    updater.autoInstallOnAppQuit = true;
+    updater.on('checking-for-update', () => setUpd({ state: 'checking' }));
+    updater.on('update-available', (i) => setUpd({ state: 'downloading', version: i.version, percent: 0 }));
+    updater.on('update-not-available', () => setUpd({ state: 'latest' }));
+    updater.on('download-progress', (p) => setUpd({ state: 'downloading', version: updStatus.version, percent: Math.round(p.percent || 0) }));
+    updater.on('update-downloaded', (i) => {
+      setUpd({ state: 'ready', version: i.version });
+      if (tray) tray.displayBalloon?.({ title: 'Ritim62', content: `Yeni sürüm ${i.version} hazır. Ayarlar’dan yeniden başlatıp kurabilirsin.` });
+    });
+    updater.on('error', (e) => {
+      const m = String(e?.message || e);
+      setUpd({ state: 'error', message: /404|Not Found|Cannot find/i.test(m) ? 'GitHub’da henüz yayınlanmış bir sürüm yok (github.com/evanecan/ritim62).' : 'Güncelleme denetlenemedi: ' + m.split('\n')[0].slice(0, 160) });
+    });
+  } catch (e) { console.error('Güncelleyici kurulamadı', e); updater = null; }
+}
+function checkUpdates() {
+  if (!updater) { setUpd({ state: 'dev', message: 'Güncelleme denetimi yalnızca kurulu uygulamada çalışır.' }); return; }
+  updater.checkForUpdates().catch(() => {});
+}
+ipcMain.handle('update:get', () => ({ ...updStatus, current: app.getVersion() }));
+ipcMain.on('update:check', () => checkUpdates());
+ipcMain.on('update:install', () => { if (updater && updStatus.state === 'ready') { quitting = true; updater.quitAndInstall(false, true); } });
+
+// ---------------------------------------------------------------- Spotify
+const { createSpotify } = require('./spotify');
+let sp = null;
+function spotify() {
+  if (!sp) sp = createSpotify({ app, safeStorage, shell, getClientId: () => settings.spotifyClientId, onChange: () => broadcast('sp:changed', { connected: sp.connected() }) });
+  return sp;
+}
+// Spotify şarkıları YouTube Music'te bulunup sırayla çalınır
+const spQ = { tracks: [], i: -1, active: false, cache: new Map() };
+async function resolveVideo(t) {
+  if (spQ.cache.has(t.id)) return spQ.cache.get(t.id);
+  const q = `${t.title} ${t.artist}`.trim();
+  let vid = null;
+  try {
+    const r = await withAnon(c => c.music.search(q, { type: 'song' }));
+    for (const sh of shelves(r.contents)) { const hit = sh.items.find(x => x.videoId); if (hit) { vid = hit.videoId; break; } }
+  } catch (e) { console.warn('YouTube Music’te bulunamadı', q, e?.message); }
+  spQ.cache.set(t.id, vid);
+  return vid;
+}
+async function playSp(i) {
+  if (i < 0 || i >= spQ.tracks.length) { spQ.active = false; broadcast('sp:queue', { active: false }); return; }
+  spQ.i = i; spQ.active = true;
+  const t = spQ.tracks[i];
+  broadcast('sp:queue', { active: true, index: i, id: t.id, title: t.title });
+  const vid = await resolveVideo(t);
+  if (!vid) return playSp(i + 1);            // bulunamayanı atla
+  await playItem({ videoId: vid });
+  const n = spQ.tracks[i + 1]; if (n) resolveVideo(n);   // sonrakini önceden bul
+}
+ipcMain.on('ytm:ended', () => { if (spQ.active) playSp(spQ.i + 1); });
+ipcMain.handle('sp:status', async () => {
+  const s = spotify();
+  const out = { clientId: settings.spotifyClientId || '', connected: s.connected(), redirect: s.REDIRECT, queue: spQ.active ? { index: spQ.i, id: spQ.tracks[spQ.i]?.id } : null };
+  if (out.connected) { try { out.profile = await s.profile(); } catch (e) { out.error = e.message; } }
+  return out;
+});
+ipcMain.handle('sp:login', async (_e, clientId) => {
+  if (clientId !== undefined) { settings.spotifyClientId = String(clientId).trim(); saveSettings(); }
+  try { await spotify().login(); showMain(); return { ok: true }; }
+  catch (e) { return { ok: false, message: e.message }; }
+});
+ipcMain.handle('sp:logout', () => { spotify().logout(); spQ.active = false; return true; });
+ipcMain.handle('sp:list', async (_e, { kind, id }) => {
+  const s = spotify();
+  if (kind === 'playlists') return s.playlists();
+  if (kind === 'playlist') return s.playlistTracks(id);
+  if (kind === 'liked') return s.liked();
+  if (kind === 'top') return s.top();
+  if (kind === 'recent') return s.recent();
+  return [];
+});
+ipcMain.handle('sp:play', async (_e, { tracks, index }) => {
+  spQ.tracks = (tracks || []).slice(0, 500); spQ.i = -1;
+  await playSp(Math.max(0, index | 0));
+});
+
+// ---------------------------------------------------------------- arayüz komutları
+ipcMain.handle('player:play', async (_e, it) => {
+  spQ.active = false; broadcast('sp:queue', { active: false });
+  if (it.type === 'album' && !it.playlistId && !it.videoId) {
+    try {
+      const al = await withAnon(c => c.music.getAlbum(it.browseId || it.id));
+      const list = al.url ? new URL(al.url).searchParams.get('list') : null;
+      const first = itemsOf(al)[0];
+      return playItem({ videoId: first?.videoId, playlistId: list });
+    } catch (e) { console.error(e); return; }
+  }
+  return playItem(it);
+});
+// ---- YouTube Music sayfasının kendi oynatıcısına doğrudan komut (gizli düğmelere tıklamaktan daha güvenilir)
+function ytmEval(js) {
+  if (!ytm || ytm.webContents.isDestroyed()) return Promise.resolve(null);
+  return ytm.webContents.executeJavaScript(js, true).catch(() => null);
+}
+const PLAYER_JS = `(() => {
+  const bar = document.querySelector('ytmusic-player-bar');
+  const api = (bar && bar.playerApi) || document.querySelector('ytmusic-player')?.playerApi || document.getElementById('movie_player');
+  return api;
+})()`;
+function playerCall(method, fallbackSel) {
+  return ytmEval(`(() => {
+    const api = ${PLAYER_JS};
+    try { if (api && typeof api.${method} === 'function') { api.${method}(); return 'api'; } } catch (e) {}
+    const b = document.querySelector('${fallbackSel}');
+    if (b) { b.click(); return 'click'; }
+    return 'none';
+  })()`);
+}
+function queuePlay(i) {
+  return ytmEval(`(() => {
+    const it = document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item')[${Number(i) | 0}];
+    if (!it) return false;
+    const t = it.querySelector('ytmusic-play-button-renderer') || it.querySelector('.song-info') || it;
+    t.click(); return true;
+  })()`);
+}
+// sıradaki listesi: kapaklar sayfa verisinden alınır (gizli sayfada resimler hiç yüklenmiyordu)
+let lastQueueSig = '';
+async function pollQueue() {
+  const q = await ytmEval(`(() => {
+    const txt = (o) => (o && (o.runs || []).map(r => r.text).join('')) || (o && o.simpleText) || '';
+    return Array.from(document.querySelectorAll('ytmusic-player-queue ytmusic-player-queue-item')).slice(0, 60).map((q, i) => {
+      const d = q.data || (q.__data && q.__data.data) || {};
+      const vid = d.videoId || '';
+      const th = ((d.thumbnail && d.thumbnail.thumbnails) || []).slice(-1)[0];
+      const img = q.querySelector('img');
+      const src = img && img.src && !img.src.startsWith('data:') ? img.src : '';
+      return {
+        i, videoId: vid,
+        title: txt(d.title) || (q.querySelector('.song-title') || {}).textContent?.trim() || '',
+        artist: txt(d.shortBylineText) || txt(d.longBylineText) || (q.querySelector('.byline') || {}).textContent?.trim() || '',
+        duration: txt(d.lengthText) || (q.querySelector('.duration') || {}).textContent?.trim() || '',
+        thumb: (th && th.url) || src || (vid ? 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg' : ''),
+        current: q.hasAttribute('selected') || !!d.selected
+      };
+    });
+  })()`);
+  if (!Array.isArray(q)) return;
+  const sig = q.map(x => x.title + (x.current ? '*' : '') + x.thumb.length).join('|');
+  if (sig !== lastQueueSig) { lastQueueSig = sig; broadcast('player:queue', q); }
+}
+setInterval(pollQueue, 1500);
+
+// sayfa gizliyken (pencere küçük, video alanı kapalı) YouTube Music durmasın; "Dinlemeye devam?" sorusu otomatik onaylansın
+const KEEPALIVE_JS = `(() => {
+  if (window.__ritimKeep) return; window.__ritimKeep = true;
+  try {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  } catch (e) {}
+  const stop = (e) => e.stopImmediatePropagation();
+  document.addEventListener('visibilitychange', stop, true);
+  window.addEventListener('visibilitychange', stop, true);
+  setInterval(() => {
+    const r = document.querySelector('ytmusic-you-there-renderer');
+    if (!r) return;
+    const dlg = r.closest('tp-yt-paper-dialog');
+    const open = dlg ? (getComputedStyle(dlg).display !== 'none' && dlg.getAttribute('aria-hidden') !== 'true') : r.offsetParent !== null;
+    if (!open) return;
+    const b = r.querySelector('button, yt-button-renderer, .yt-spec-button-shape-next');
+    if (b) b.click();
+    const v = document.querySelector('video');
+    if (v && v.paused) setTimeout(() => v.play().catch(() => {}), 400);
+  }, 1500);
+})()`;
+
+ipcMain.on('player:cmd', (_e, { cmd, arg }) => {
+  if (cmd === 'next') { if (spQ.active) playSp(spQ.i + 1); else playerCall('nextVideo', 'ytmusic-player-bar .next-button'); return; }
+  if (cmd === 'prev') { if (spQ.active) playSp(Math.max(0, spQ.i - 1)); else playerCall('previousVideo', 'ytmusic-player-bar .previous-button'); return; }
+  if (cmd === 'queuePlay') { queuePlay(arg); return; }
+  if (cmd === 'seek') {
+    const t = Math.max(0, Number(arg) || 0);
+    ytmEval(`(() => {
+      const api = ${PLAYER_JS};
+      try { if (api && typeof api.seekTo === 'function') { api.seekTo(${t}, true); return 'api'; } } catch (e) {}
+      const v = document.querySelector('video'); if (v) { v.currentTime = ${t}; return 'video'; }
+      return 'none';
+    })()`);
+    return;
+  }
+  if (cmd === 'mode') { settings.mode = arg; saveSettings(); }
+  if (cmd === 'volume') { settings.volume = arg; saveSettings(); }
+  sendYtm(cmd, arg);
+});
+ipcMain.on('ui:videoRect', (_e, rect) => { lastVideoRect = rect; placeYtm(); });
+ipcMain.on('ui:overlay', (_e, on) => {
+  overlayOpen = !!on;
+  placeYtm();
+  if (overlayOpen && win) win.webContents.focus();   // klavye odağı arayüzde kalsın
+});
+ipcMain.handle('clipboard:read', () => clipboard.readText());
+ipcMain.handle('settings:get', () => ({ ...settings, loggedIn: ytLoggedIn, version: app.getVersion() }));
+ipcMain.handle('settings:set', (_e, patch) => {
+  settings = { ...settings, ...patch };
+  saveSettings();
+  if ('eq' in patch || 'spatial' in patch || 'normalize' in patch) sendYtm('eq', eqPayload());
+  if ('miniOnTop' in patch && mini && !mini.isDestroyed()) mini.setAlwaysOnTop(settings.miniOnTop);
+  if ('globalShortcuts' in patch) registerShortcuts();
+  if ('startWithWindows' in patch) applyLoginItem();
+  if ('tray' in patch) { settings.tray ? createTray() : destroyTray(); }
+  broadcast('settings:changed', settings);
+  return settings;
+});
+ipcMain.on('app:login', () => startDeviceLogin());
+ipcMain.on('app:openDevice', (_e, url) => {
+  const u = String(url || '');
+  if (/^https:\/\/(www\.)?google\.com\/device/.test(u)) shell.openExternal(u);
+});
+ipcMain.on('app:logout', async () => {
+  try { if (authMode === 'device') await yt?.session?.signOut(); } catch { }
+  clearTokens(); accountCache = null;
+  try { await session.fromPartition('persist:ytmusic').clearStorageData({ storages: ['cookies'] }); } catch { }
+  ytm.webContents.loadURL(YTM_URL);
+  await refreshAuth(true);
+  win?.webContents.send('ui:reload');
+});
+ipcMain.on('win:mini', () => toggleMini());
+ipcMain.on('win:main', () => showMain());
+ipcMain.on('win:closeMini', () => {
+  if (mini && !mini.isDestroyed()) mini.close();
+  // tepsi kapalıysa uygulamaya geri dönülebilsin diye ana pencereyi aç
+  if (win && !win.isVisible() && !settings.tray) showMain();
+});
+
+// ---------------------------------------------------------------- tepsi + kısayollar
+function createTray() {
+  if (tray) return;
+  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+  tray.setToolTip('Ritim62');
+  tray.on('click', showMain);
+  updateTray();
+}
+function destroyTray() { if (tray) { tray.destroy(); tray = null; } }
+function updateTray() {
+  if (!tray) return;
+  const st = lastState || {};
+  tray.setToolTip(st.title ? `Ritim62 · ${st.title} – ${st.artist || ''}` : 'Ritim62');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: st.title ? `${st.title}` : 'Ritim62', enabled: false },
+    { type: 'separator' },
+    { label: st.paused ? 'Oynat' : 'Duraklat', click: () => sendYtm('toggle') },
+    { label: 'Sonraki', click: () => playerCall('nextVideo', 'ytmusic-player-bar .next-button') },
+    { label: 'Önceki', click: () => playerCall('previousVideo', 'ytmusic-player-bar .previous-button') },
+    { type: 'separator' },
+    { label: 'Mini oynatıcı', click: toggleMini },
+    { label: 'Ritim62’yi göster', click: showMain },
+    { type: 'separator' },
+    { label: 'Çıkış', click: () => { quitting = true; app.quit(); } }
+  ]));
+}
+function registerShortcuts() {
+  globalShortcut.unregisterAll();
+  if (!settings.globalShortcuts) return;
+  const map = {
+    MediaPlayPause: () => sendYtm('toggle'),
+    MediaNextTrack: () => spQ.active ? playSp(spQ.i + 1) : playerCall('nextVideo', 'ytmusic-player-bar .next-button'),
+    MediaPreviousTrack: () => spQ.active ? playSp(Math.max(0, spQ.i - 1)) : playerCall('previousVideo', 'ytmusic-player-bar .previous-button'),
+    'CommandOrControl+Alt+M': toggleMini,
+    'CommandOrControl+Alt+Space': () => sendYtm('toggle')
+  };
+  for (const [acc, fn] of Object.entries(map)) { try { globalShortcut.register(acc, fn); } catch { } }
+}
+function applyLoginItem() {
+  try { app.setLoginItemSettings({ openAtLogin: !!settings.startWithWindows, path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: ['--hidden'] }); } catch { }
+}
+
+// ---------------------------------------------------------------- yaşam döngüsü
+app.on('second-instance', showMain);
+app.whenReady().then(async () => {
+  loadSettings();
+  createMain();
+  if (settings.tray) createTray();
+  registerShortcuts();
+  applyLoginItem();
+  refreshAuth();
+  startPairServer();
+  setupUpdater();
+  if (settings.autoUpdate) {
+    setTimeout(checkUpdates, 10000);
+    setInterval(() => settings.autoUpdate && checkUpdates(), 6 * 60 * 60 * 1000);
+  }
+});
+app.on('before-quit', () => { quitting = true; });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => { if (!settings.backgroundPlay) app.quit(); });

@@ -1,0 +1,40 @@
+# Ritim62 – Sürüm geçmişi
+
+## 1.1.0 – 13 Aralık 2026
+- **Spotify hesabı entegrasyonu:** profil, çalma listeleri, beğenilenler, en çok dinlenenler, son çalınanlar.
+  Şarkılar YouTube Music'te bulunup sırayla çalınır; sonraki/önceki ve medya tuşları Spotify sırasında da çalışır.
+- **GitHub üzerinden otomatik güncelleme:** yeni sürüm github.com/evanecan/ritim62'de yayınlanınca
+  indirilir, Ayarlar'da "Yeniden başlat ve kur" ile kurulur. Sürüm etiketi yeni sürüm hazır olunca yeşil yanar.
+- GitHub Actions ile Windows kurulumunu derleyip yayınlayan iş akışı (`.github/workflows/yayinla.yml`).
+- Proje git ile sürümlenmeye başlandı (etiket: `v1.1.0`).
+
+## 1.0.10
+- Ruh Hâlleri ve Türler sayfası (Keşfet'te de), renkli kutucuklar.
+- Mini oynatıcıda sürüklenebilir ilerletme çubuğu, ← → ile 10 sn.
+
+## 1.0.9
+- Sonraki/önceki doğrudan YouTube Music oynatıcısına gider; sıradaki kapakları düzeldi; kendiliğinden durma giderildi.
+
+## 1.0.8
+- Büyük kırmızı-beyaz logo, yan menüde sürüm etiketi, yeni uygulama simgesi.
+
+## 1.0.7
+- Ritim62 Bağlayıcı Chrome eklentisi ile tek tıkla hesap bağlama.
+
+## 1.0.6
+- Sağ tık menüsü, "Panodan yapıştır", bağlanma penceresinin önüne YouTube Music katmanının geçmesi düzeldi.
+
+## 1.0.5
+- Tarayıcı oturumuyla kitaplık bağlantısı; küçültünce mini oynatıcıya geçiş.
+
+## 1.0.4
+- Hesap kartı (ad, e-posta), notalı logo, gerçek Şarkı (yalnızca ses) modu, mini oynatıcıda her zaman üstte aç/kapat.
+
+## 1.0.3
+- Çalarken parlayan ekolayzır animasyonu; ana sayfa 400 hatası düzeldi.
+
+## 1.0.1 – 1.0.2
+- Cihaz koduyla giriş.
+
+## 1.0.0
+- İlk sürüm: Ahenk tasarımı, 3D kapak akışı, video, 10 bantlı ekolayzır, mini oynatıcı, tepsi, kısayollar.

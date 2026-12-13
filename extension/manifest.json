@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Ritim62 Bağlayıcı",
+  "version": "1.0.0",
+  "description": "YouTube Music oturumunu tek tıkla bu bilgisayardaki Ritim62 uygulamasına bağlar.",
+  "permissions": ["cookies"],
+  "host_permissions": ["https://*.youtube.com/*", "http://127.0.0.1:47862/*"],
+  "action": { "default_popup": "popup.html", "default_title": "Ritim62'ye bağla",
+    "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" } },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" }
+}
