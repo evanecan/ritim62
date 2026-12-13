@@ -290,3 +290,5 @@ input[type=range].vol{width:96px}
 
 .toast{position:fixed;left:50%;bottom:118px;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:30;padding:12px 20px;border-radius:22px;background:rgba(24,22,36,.95);border:1px solid var(--line);color:#fff;font-size:14px;font-weight:600;box-shadow:0 14px 34px rgba(0,0,0,.5);transition:.25s}
 .toast.on{opacity:1;transform:translate(-50%,0)}
+
+.sp-err{margin-top:12px;gap:12px;border-color:rgba(255,176,32,.35)}

@@ -98,8 +98,13 @@ function createSpotify({ app, safeStorage, shell, getClientId, onChange }) {
   async function api(p) {
     const r = await fetch(p.startsWith('http') ? p : `https://api.spotify.com/v1${p}`, { headers: { Authorization: `Bearer ${await access()}` } });
     if (r.status === 401) { tok.exp = 0; return api(p); }
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error?.message || `Spotify ${r.status}`);
+    const txt = await r.text();
+    let d = {}; try { d = JSON.parse(txt); } catch { }
+    if (!r.ok) {
+      const raw = d.error?.message || txt || '';
+      if (r.status === 403) throw new Error('SP403|' + raw);
+      throw new Error(raw || `Spotify ${r.status}`);
+    }
     return d;
   }
   async function all(p, max = 300) {

@@ -563,7 +563,7 @@ async function renderSpotify(v) {
       <div style="min-width:0;flex:1"><div class="sp-badge">SPOTIFY HESABI BAĞLI</div><div class="sp-name">${esc(p.name || 'Spotify')}</div>
         <div class="muted" style="font-size:13px">${esc([p.email, p.plan === 'premium' ? 'Premium' : (p.plan ? 'Ücretsiz' : ''), p.country].filter(Boolean).join(' · '))}</div></div>
       <button class="btn-ghost" id="spOut">Bağlantıyı kes</button></div>
-    ${st.error ? `<div class="notice" style="margin-top:12px">${esc(st.error)}</div>` : ''}
+    ${st.error ? spErrorHtml(st.error, st) : ''}
     <div class="sp-tabs">${SP_TABS.map(([k, l]) => `<button class="chip ${S.spTab === k ? 'on sp-on' : ''}" data-sptab="${k}">${l}</button>`).join('')}</div>
     <div id="spBody">${loading()}</div>
     <p class="muted" style="font-size:12px;margin-top:18px">Şarkılar YouTube Music’te bulunup çalınır. Spotify’ın kendi hazırladığı listeler (Discover Weekly gibi) Spotify kuralları gereği dışarıya açılmadığı için görünmeyebilir.</p>`;
@@ -578,7 +578,39 @@ async function renderSpotify(v) {
     } else {
       spTracks(body, await R.sp.list(S.spTab), SP_TABS.find(t => t[0] === S.spTab)[1]);
     }
-  } catch (e) { body.innerHTML = `<div class="notice">Spotify’dan alınamadı: ${esc(e.message || e)}</div>`; }
+  } catch (e) { if (st.error && /SP403/.test(String(e.message || e))) body.innerHTML = ''; else body.innerHTML = spErrorHtml(String(e.message || e), st); }
+  bindSpError(v, st);
+}
+// Spotify 403: geliştirici modundaki uygulamaya bu Spotify hesabı eklenmemiş
+function spErrorHtml(msg, st) {
+  msg = String(msg).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  if (/SP403/.test(msg)) {
+    const raw = msg.split('SP403|')[1] || '';
+    return `<section class="glass card-box sp-err">
+      <div class="sp-badge" style="color:#FFB020">SPOTIFY ERİŞİMİ KAPALI (403)</div>
+      <p style="margin:0;line-height:1.6">Giriş başarılı ama Spotify verileri vermiyor. Spotify, geliştirici modundaki uygulamalara yalnızca <b>izin listesine eklenen hesapların</b> erişmesine izin veriyor. Kendi hesabını bir kez eklemen yeterli:</p>
+      <ol class="steps">
+        <li><button class="link-btn sp-link" data-sp-dash>developer.spotify.com/dashboard</button> → <b>Ritim62</b> uygulamasını aç.</li>
+        <li><b>Settings</b> → <b>User Management</b> sekmesine geç.</li>
+        <li>Ritim62’ye bağladığın Spotify hesabının <b>adını</b> ve <b>e-postasını</b> yaz, <b>Add user</b>’a bas.</li>
+        <li>Buraya dönüp <b>Yeniden bağlan</b>’a bas.</li>
+      </ol>
+      <p class="muted" style="margin:0;font-size:12px">Not: Tarayıcıda Spotify’a hangi hesapla girdiysen o hesabı eklemelisin. Spotify ayrıca geliştirici uygulamaları için uygulama sahibinin hesabında Premium isteyebilir.${raw ? `<br>Spotify’ın mesajı: “${esc(raw.slice(0, 200))}”` : ''}</p>
+      <div style="display:flex;gap:10px"><button class="btn-sp" data-sp-relogin>Yeniden bağlan</button><button class="btn-ghost" data-sp-dash>Spotify panelini aç</button></div>
+      <p class="muted" data-sp-msg style="margin:0;font-size:13px"></p>
+    </section>`;
+  }
+  return `<div class="notice" style="margin-top:12px">Spotify’dan alınamadı: ${esc(msg)}</div>`;
+}
+function bindSpError(root, st) {
+  $$('[data-sp-dash]', root).forEach(b => b.onclick = () => R.openUrl('https://developer.spotify.com/dashboard'));
+  $$('[data-sp-relogin]', root).forEach(b => b.onclick = async () => {
+    const m = $('[data-sp-msg]', root); b.disabled = true;
+    if (m) m.textContent = 'Tarayıcıda açılan Spotify sayfasında izin ver…';
+    const r = await R.sp.login(st.clientId);
+    b.disabled = false;
+    if (r.ok) render(); else if (m) m.textContent = r.message;
+  });
 }
 function spTracks(box, tracks, title) {
   box.innerHTML = tracks.length ? `<div style="display:flex;gap:10px;margin:4px 0 14px"><button class="btn-sp" id="spAll">Tümünü çal</button><button class="btn-ghost" id="spShuf">Karıştırarak çal</button><span class="muted" style="align-self:center;font-size:13px">${tracks.length} şarkı</span></div>

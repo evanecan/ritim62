@@ -1,5 +1,8 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.2 – 14 Aralık 2026
+- Spotify 403 hatası artık açıklamasıyla gösterilir: Spotify panelinde User Management'a hesabı ekleme adımları, "Yeniden bağlan" ve "Spotify panelini aç" düğmeleri.
+
 ## 1.1.1 – 14 Aralık 2026
 - Beğenme düzeldi: beğeni doğrudan bağlı YouTube hesabına kaydedilir (olmazsa sayfadaki düğme kullanılır).
 - Beğenince / hesap bağlı değilse ekranda kısa bildirim çıkar.
