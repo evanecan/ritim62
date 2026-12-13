@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('ritim', {
     install: () => ipcRenderer.send('update:install'),
     onStatus: on('update:status')
   },
+  pl: { list: (vid) => ipcRenderer.invoke('pl:list', vid), toggle: (a) => ipcRenderer.invoke('pl:toggle', a), create: (a) => ipcRenderer.invoke('pl:create', a), onChanged: (f) => ipcRenderer.on('ui:libChanged', () => f()) },
   sp: {
     status: () => ipcRenderer.invoke('sp:status'),
     login: (clientId) => ipcRenderer.invoke('sp:login', clientId),

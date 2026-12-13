@@ -69,6 +69,7 @@
   <div class="dock-left">
     <div class="dock-art" id="dArt"></div>
     <div class="dock-meta"><div class="t" id="dTitle">Bir şey çalmıyor</div><div class="a" id="dArtist">Kapaklardan birini seç</div></div>
+    <button class="icon-btn" id="dAdd" aria-label="Çalma listesine ekle" title="Çalma listesine ekle"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h12M3 12h12M3 18h7M18 13v8M14 17h8"/></svg></button>
     <button class="icon-btn" id="dLike" aria-label="Beğen (Ctrl+L)"><svg class="ic" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg></button>
   </div>
   <div class="dock-center">
@@ -96,6 +97,15 @@
 
 <div class="login-bar" id="loginBar" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="modal-back" id="plModal" hidden>
+  <div class="modal glass pl-modal" role="dialog" aria-modal="true" aria-labelledby="plTitle">
+    <h2 id="plTitle" style="margin:0">Çalma listesine ekle</h2>
+    <div class="pl-song" id="plSong"></div>
+    <div class="pl-list" id="plList"></div>
+    <form class="pl-new" id="plNew"><input id="plName" maxlength="150" placeholder="Yeni çalma listesi adı" autocomplete="off"><select id="plPriv" aria-label="Görünürlük"><option value="PRIVATE">Gizli</option><option value="UNLISTED">Liste dışı</option><option value="PUBLIC">Herkese açık</option></select><button class="btn-accent" type="submit">Oluştur ve ekle</button></form>
+    <div class="modal-actions"><button class="btn-ghost" id="plClose">Kapat</button></div>
+  </div>
+</div>
 <div class="modal-back" id="loginModal" hidden>
   <div class="modal glass" role="dialog" aria-modal="true" aria-labelledby="lmTitle">
     <div class="logo-mark" aria-hidden="true">

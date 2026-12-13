@@ -1,5 +1,9 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.3 – 14 Aralık 2026
+- Çalma listesine ekleme: şarkı satırındaki ＋ düğmesi, şarkıya sağ tık veya alt çubuktaki "Çalma listesine ekle" düğmesiyle şarkıyı istediğin YouTube Music listesine ekle/çıkar.
+- Pencereden yeni çalma listesi oluşturup şarkıyı içine ekleme (Gizli / Liste dışı / Herkese açık).
+
 ## 1.1.2 – 14 Aralık 2026
 - Spotify 403 hatası artık açıklamasıyla gösterilir: Spotify panelinde User Management'a hesabı ekleme adımları, "Yeniden bağlan" ve "Spotify panelini aç" düğmeleri.
 

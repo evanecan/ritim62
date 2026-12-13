@@ -211,7 +211,7 @@ function cardHtml(it, si, ii) {
 }
 function trackHtml(t, i, si) {
   const cur = S.state.title && t.title === S.state.title;
-  return `<button class="trk ${cur ? 'cur' : ''}" data-s="${si}" data-i="${i}"><span class="ix">${i + 1}</span>${t.thumb ? `<img src="${esc(t.thumb)}" alt="">` : '<span class="ph"></span>'}<span style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${esc(t.subtitle)}</div></span><span class="al">${esc(t.album)}</span><span class="du">${esc(t.duration)}</span></button>`;
+  return `<button class="trk ${cur ? 'cur' : ''}" data-s="${si}" data-i="${i}"><span class="ix">${i + 1}</span>${t.thumb ? `<img src="${esc(t.thumb)}" alt="">` : '<span class="ph"></span>'}<span style="min-width:0"><div class="tt">${esc(t.title)}</div><div class="ta">${esc(t.subtitle)}</div></span><span class="al">${esc(t.album)}</span><span class="du">${esc(t.duration)}</span>${t.videoId ? `<span class="trk-add" role="button" tabindex="0" title="Çalma listesine ekle" aria-label="${esc(t.title)} için çalma listesine ekle" data-add>＋</span>` : ''}</button>`;
 }
 function isList(sh) { const songs = sh.items.filter(i => i.type === 'song' || i.type === 'video').length; return songs >= sh.items.length * 0.7 && sh.items.length > 4 && !sh.items.some(i => i.type === 'video' && !i.duration && false); }
 function moodHtml(it, si, ii) {
@@ -229,9 +229,12 @@ function bindCards(root, shelvesArr) {
     const it = shelvesArr[+c.dataset.s]?.items[+c.dataset.i]; if (!it) return;
     c.onclick = (e) => { if (e.target.closest('[data-go]')) playItem(it); else openItem(it); };
     c.onkeydown = (e) => { if (e.key === 'Enter') openItem(it); };
+    if (it.videoId && (it.type === 'song' || it.type === 'video' || it.type === 'non_music_track')) c.oncontextmenu = (e) => { e.preventDefault(); openAddToPlaylist(it); };
   });
   $$('.trk', root).forEach(b => {
-    const it = shelvesArr[+b.dataset.s]?.items[+b.dataset.i]; if (it) b.onclick = () => playItem(it);
+    const it = shelvesArr[+b.dataset.s]?.items[+b.dataset.i]; if (!it) return;
+    b.onclick = (e) => { if (e.target.closest('[data-add]')) { e.stopPropagation(); openAddToPlaylist(it); } else playItem(it); };
+    if (it.videoId) b.oncontextmenu = (e) => { e.preventDefault(); openAddToPlaylist(it); };
   });
   $$('.mood', root).forEach(b => {
     const it = shelvesArr[+b.dataset.s]?.items[+b.dataset.i]; if (it) b.onclick = () => go('page', it);
@@ -464,6 +467,7 @@ $('#dPrev').onclick = () => R.cmd('prev');
 $('#dShuffle').onclick = () => R.cmd('shuffle');
 $('#dRepeat').onclick = () => R.cmd('repeat');
 $('#dLike').onclick = () => R.cmd('like');
+$('#dAdd').onclick = () => openAddToPlaylist(null);
 $('#dMute').onclick = () => R.cmd('mute');
 $('#dMini').onclick = () => R.mini();
 let seeking = false;
@@ -707,3 +711,53 @@ async function loadLib() {
   updateEqLabel();
   render(); loadLib(); drawAccount(); loadAccount();
 })();
+
+
+// ------------------------------------------------------------ çalma listesine ekle
+// it = null → şu an çalan şarkı
+const PL = { videoId: null };
+async function openAddToPlaylist(it) {
+  const m = $('#plModal'), list = $('#plList');
+  const title = it ? it.title : (S.state.title || '');
+  const sub = it ? it.subtitle : (S.state.artist || '');
+  $('#plSong').innerHTML = `<b>${esc(title || 'Çalan şarkı')}</b>${sub ? ` <span class="muted">· ${esc(sub)}</span>` : ''}`;
+  list.innerHTML = loading(); $('#plName').value = ''; PL.videoId = null;
+  m.hidden = false; R.videoRect(null); R.overlay?.(true);
+  const r = await R.pl.list(it?.videoId || null);
+  if (m.hidden) return;
+  if (!r.ok) {
+    list.innerHTML = `<div class="notice">${esc(r.message)}${r.needLogin ? '<br><button class="btn-accent" id="plLogin" style="margin-top:10px">Giriş yap</button>' : ''}</div>`;
+    $('#plNew').hidden = true;
+    const b = $('#plLogin'); if (b) b.onclick = () => { closeAddToPlaylist(); startLogin(); };
+    return;
+  }
+  $('#plNew').hidden = false;
+  PL.videoId = r.videoId;
+  drawPl(r.playlists);
+}
+function drawPl(pls) {
+  const list = $('#plList');
+  list.innerHTML = pls.length ? pls.map((p, i) => `<button class="pl-row ${p.has ? 'on' : ''}" data-i="${i}" aria-pressed="${p.has}">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<span class="ph"></span>'}<span class="n">${esc(p.title)}</span><span class="ck">${p.has ? '✓ Listede' : '＋ Ekle'}</span></button>`).join('')
+    : '<div class="notice">Henüz çalma listen yok. Aşağıdan yeni bir tane oluştur.</div>';
+  $$('.pl-row', list).forEach(b => b.onclick = async () => {
+    const p = pls[+b.dataset.i]; const add = !p.has;
+    b.disabled = true;
+    const r = await R.pl.toggle({ playlistId: p.id, videoId: PL.videoId, add });
+    b.disabled = false;
+    if (r.ok) { p.has = add; drawPl(pls); toast(add ? `“${p.title}” listesine eklendi` : `“${p.title}” listesinden çıkarıldı`); }
+    else toast(r.message);
+  });
+}
+function closeAddToPlaylist() { $('#plModal').hidden = true; R.overlay?.(false); requestAnimationFrame(reportVideo); }
+$('#plClose').onclick = closeAddToPlaylist;
+$('#plModal').addEventListener('click', (e) => { if (e.target.id === 'plModal') closeAddToPlaylist(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#plModal').hidden) closeAddToPlaylist(); });
+$('#plNew').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('#plName').value.trim(); if (!name || !PL.videoId) return;
+  const btn = $('#plNew button'); btn.disabled = true;
+  const r = await R.pl.create({ title: name, videoId: PL.videoId, privacy: $('#plPriv').value });
+  btn.disabled = false;
+  if (r.ok) { toast(`“${name}” oluşturuldu ve şarkı eklendi`); closeAddToPlaylist(); if (S.view === 'library') go('library'); }
+  else toast(r.message);
+};

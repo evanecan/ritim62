@@ -788,6 +788,56 @@ async function toggleLike() {
   return { ok: false, message: ytLoggedIn ? 'Beğeni kaydedilemedi, birazdan tekrar dene.' : 'Beğenmek için önce YouTube Music hesabını bağla (Ayarlar → Giriş yap).' };
 }
 ipcMain.handle('player:like', () => toggleLike());
+// ---- çalma listesine ekleme (YouTube Music'in kendi "Listeye kaydet" penceresiyle aynı uç noktalar)
+function plText(t) { return (t?.runs || []).map(r => r.text).join('') || t?.simpleText || ''; }
+function plThumb(o) { const th = o?.thumbnail?.thumbnails || o?.thumbnails || []; return th.length ? th[th.length - 1].url : ''; }
+async function userClient() {
+  const c = await refreshAuth();
+  if (!ytLoggedIn || !c) throw new Error('NOAUTH');
+  return c;
+}
+async function videoIdOr(vid) { return vid || await currentVideoId(); }
+ipcMain.handle('pl:list', async (_e, vid) => {
+  try {
+    const c = await userClient();
+    const v = await videoIdOr(vid);
+    if (!v) return { ok: false, message: 'Şu an çalan bir şarkı yok.' };
+    const r = await c.actions.execute('/playlist/get_add_to_playlist', { videoIds: [v], client: 'YTMUSIC' });
+    const out = [];
+    (function w(o) {
+      if (!o || typeof o !== 'object') return;
+      const p = o.playlistAddToOptionRenderer;
+      if (p && p.playlistId) { out.push({ id: p.playlistId, title: plText(p.title), has: p.containsSelectedVideos === 'ALL', thumb: plThumb(p.thumbnail) }); return; }
+      for (const k in o) w(o[k]);
+    })(r.data);
+    return { ok: true, videoId: v, playlists: out };
+  } catch (e) {
+    if (e.message === 'NOAUTH') return { ok: false, needLogin: true, message: 'Çalma listelerine eklemek için YouTube Music hesabını bağla.' };
+    console.warn('Çalma listeleri alınamadı', e?.message);
+    return { ok: false, message: authMode === 'cookie' ? 'Çalma listelerin şu an alınamadı, birazdan tekrar dene.' : 'Cihaz koduyla girişte Google çalma listelerine erişim vermiyor. Ayarlar’dan tarayıcı oturumuyla bağlan.' };
+  }
+});
+ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add }) => {
+  try {
+    const c = await userClient();
+    const action = add ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId, dedupeOption: 'DEDUPE_OPTION_SKIP' } : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
+    const r = await c.actions.execute('/browse/edit_playlist', { playlistId, actions: [action], client: 'YTMUSIC' });
+    if (r.data?.status && r.data.status !== 'STATUS_SUCCEEDED') throw new Error(r.data.status);
+    return { ok: true };
+  } catch (e) { console.warn('Liste düzenlenemedi', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : 'Liste güncellenemedi, birazdan tekrar dene.' }; }
+});
+ipcMain.handle('pl:create', async (_e, { title, videoId, privacy }) => {
+  try {
+    const c = await userClient();
+    title = String(title || '').trim().slice(0, 150);
+    if (!title) return { ok: false, message: 'Listeye bir ad ver.' };
+    const r = await c.actions.execute('/playlist/create', { title, videoIds: videoId ? [videoId] : [], privacyStatus: privacy || 'PRIVATE', client: 'YTMUSIC' });
+    if (!r.data?.playlistId) throw new Error('no id');
+    broadcast('ui:libChanged', {});
+    return { ok: true, id: r.data.playlistId };
+  } catch (e) { console.warn('Liste oluşturulamadı', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : 'Liste oluşturulamadı, birazdan tekrar dene.' }; }
+});
+
 
 ipcMain.on('player:cmd', (_e, { cmd, arg }) => {
   if (cmd === 'like') { toggleLike().then(r => broadcast('ui:toast', r.ok ? (r.liked ? 'Beğenilenlere eklendi' : 'Beğenilenlerden çıkarıldı') : r.message)); return; }
