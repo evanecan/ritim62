@@ -287,3 +287,6 @@ input[type=range].vol{width:96px}
 .ver{cursor:pointer;white-space:nowrap}
 .ver.ver-new{background:#1ED760;color:#06140B;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{box-shadow:0 0 0 6px rgba(30,215,96,.0),0 0 14px rgba(30,215,96,.6)}}
+
+.toast{position:fixed;left:50%;bottom:118px;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:30;padding:12px 20px;border-radius:22px;background:rgba(24,22,36,.95);border:1px solid var(--line);color:#fff;font-size:14px;font-weight:600;box-shadow:0 14px 34px rgba(0,0,0,.5);transition:.25s}
+.toast.on{opacity:1;transform:translate(-50%,0)}

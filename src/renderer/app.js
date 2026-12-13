@@ -501,6 +501,9 @@ function onState(st) {
 R.onState(onState);
 R.onLevels?.((lv) => window.Viz?.feed(lv));
 R.onQueue?.((q) => { S.queue = q || []; drawQueue(); });
+let toastT = null;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+R.onToast?.((m) => toast(m));
 R.onAuth?.(() => { S.home = null; if (S.view === 'home') render(); loadLib(); loadAccount(true); });
 R.onReload?.(() => { S.home = null; render(); loadLib(); loadAccount(true); });
 

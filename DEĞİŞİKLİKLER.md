@@ -1,5 +1,9 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.1 – 14 Aralık 2026
+- Beğenme düzeldi: beğeni doğrudan bağlı YouTube hesabına kaydedilir (olmazsa sayfadaki düğme kullanılır).
+- Beğenince / hesap bağlı değilse ekranda kısa bildirim çıkar.
+
 ## 1.1.0 – 13 Aralık 2026
 - **Spotify hesabı entegrasyonu:** profil, çalma listeleri, beğenilenler, en çok dinlenenler, son çalınanlar.
   Şarkılar YouTube Music'te bulunup sırayla çalınır; sonraki/önceki ve medya tuşları Spotify sırasında da çalışır.

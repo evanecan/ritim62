@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('ritim', {
   onState: on('player:state'),
   onLevels: on('player:levels'),
   onQueue: on('player:queue'),
+  onToast: on('ui:toast'),
   update: {
     get: () => ipcRenderer.invoke('update:get'),
     check: () => ipcRenderer.send('update:check'),

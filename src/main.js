@@ -194,6 +194,7 @@ function eqPayload() {
 
 ipcMain.on('ytm:levels', (_e, lv) => broadcast('player:levels', lv));
 ipcMain.on('ytm:state', (_e, st) => {
+  if (st.title && likedOverride.has(st.title)) st.liked = likedOverride.get(st.title);
   lastState = st;
   broadcast('player:state', st);
   updateTray();
@@ -750,7 +751,46 @@ const KEEPALIVE_JS = `(() => {
   }, 1500);
 })()`;
 
+// ---- beğenme: hesaba doğrudan (YouTube API), olmazsa YouTube Music'teki düğmeye tıklanır
+const likedOverride = new Map();   // şarkı adı → beğeni durumu (sayfa düğmesi hemen güncellenmediği için)
+async function currentVideoId() {
+  return ytmEval(`(() => {
+    const api = ${PLAYER_JS};
+    try { const d = api && api.getVideoData && api.getVideoData(); if (d && d.video_id) return d.video_id; } catch (e) {}
+    try { return new URL(location.href).searchParams.get('v'); } catch (e) { return null; }
+  })()`);
+}
+async function toggleLike() {
+  const title = lastState?.title || '';
+  if (!title) return { ok: false, message: 'Şu an çalan bir şarkı yok.' };
+  const now = likedOverride.has(title) ? likedOverride.get(title) : !!lastState.liked;
+  const want = !now;
+  const c = await refreshAuth();
+  if (ytLoggedIn && c) {
+    const vid = await currentVideoId();
+    if (vid) {
+      try {
+        if (want) await c.interact.like(vid); else await c.interact.removeRating(vid);
+        likedOverride.set(title, want);
+        broadcast('player:state', { ...lastState, liked: want });
+        return { ok: true, liked: want };
+      } catch (e) { console.warn('Hesapla beğenilemedi, düğme deneniyor', e?.message); }
+    }
+  }
+  const r = await ytmEval(`(() => {
+    const host = document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer') || document.querySelector('ytmusic-like-button-renderer');
+    if (!host) return 'none';
+    const b = host.querySelector('#button-shape-like button, yt-button-shape#button-shape-like button, .like, button[aria-pressed]');
+    if (!b) return 'none';
+    b.click(); return 'click';
+  })()`);
+  if (r === 'click' && ytLoggedIn) { likedOverride.set(title, want); broadcast('player:state', { ...lastState, liked: want }); return { ok: true, liked: want }; }
+  return { ok: false, message: ytLoggedIn ? 'Beğeni kaydedilemedi, birazdan tekrar dene.' : 'Beğenmek için önce YouTube Music hesabını bağla (Ayarlar → Giriş yap).' };
+}
+ipcMain.handle('player:like', () => toggleLike());
+
 ipcMain.on('player:cmd', (_e, { cmd, arg }) => {
+  if (cmd === 'like') { toggleLike().then(r => broadcast('ui:toast', r.ok ? (r.liked ? 'Beğenilenlere eklendi' : 'Beğenilenlerden çıkarıldı') : r.message)); return; }
   if (cmd === 'next') { if (spQ.active) playSp(spQ.i + 1); else playerCall('nextVideo', 'ytmusic-player-bar .next-button'); return; }
   if (cmd === 'prev') { if (spQ.active) playSp(Math.max(0, spQ.i - 1)); else playerCall('previousVideo', 'ytmusic-player-bar .previous-button'); return; }
   if (cmd === 'queuePlay') { queuePlay(arg); return; }
