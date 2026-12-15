@@ -1,5 +1,10 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.2.4 – 15 Aralık 2026
+- Ana sayfa kapak akışı: yan kapağa ilk tıklama ortaya getirir, ortadakine tıklama çalar.
+- Kapağın altındaki "Aç" şarkı detay sayfasını açar: kapak, sanatçı ve albüm bağlantıları, süre, Çal / Radyo başlat / Beğen / Listeye ekle, sıradaki radyo şarkıları, şarkı sözleri ve benzer içerikler.
+- Alttaki kalp, çalan şarkı beğenilenlerdeyse dolu görünür (durum her şarkıda YouTube'dan alınır).
+
 ## 1.2.3 – 15 Aralık 2026
 - Kitaplığım artık kitaplığın tamamını getirir (önceden yalnızca ilk sayfa geliyordu; bazı listeler, ör. "car music", görünmüyordu).
 

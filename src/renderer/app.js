@@ -67,6 +67,7 @@ async function render() {
     else if (S.view === 'library') await renderLibrary(v);
     else if (S.view === 'search') await renderSearch(v, S.arg);
     else if (S.view === 'page') await renderPage(v, S.arg);
+    else if (S.view === 'track') await renderTrack(v, S.arg);
     else if (S.view === 'settings') await renderSettings(v);
   } catch (e) {
     console.error(e);
@@ -89,7 +90,7 @@ async function renderHome(v) {
     <h1 class="greet">${greeting()}</h1>
     ${S.home.loggedIn ? '' : `<div class="notice" style="margin:10px 0">Kitaplığını, beğenilerini ve reklamsız dinlemeyi (YouTube Premium) görmek için <button class="btn-accent" id="homeLogin" style="margin-left:8px">Google ile giriş yap</button></div>`}
     ${S.flow.length ? `
-    <div class="sec-head"><h2 class="sec">${esc(flowShelf.title || 'Senin için')}</h2><span>Kapağa tıkla, çalsın · tekerlekle kaydır</span></div>
+    <div class="sec-head"><h2 class="sec">${esc(flowShelf.title || 'Senin için')}</h2><span>Kapağa tıkla ortaya gelsin · ortadakine tıkla çalsın</span></div>
     <div class="flow" id="flow"></div>
     <div class="flow-meta"><div class="t" id="flowT"></div><div class="a" id="flowA"></div>
       <div style="display:flex;gap:10px;margin-top:8px"><button class="btn-accent" id="flowPlay">Çal</button><button class="btn-ghost" id="flowOpen">Aç</button></div></div>` : ''}
@@ -99,7 +100,7 @@ async function renderHome(v) {
   if (S.flow.length) {
     drawFlow();
     $('#flowPlay').onclick = () => playItem(S.flow[S.active]);
-    $('#flowOpen').onclick = () => openItem(S.flow[S.active]);
+    $('#flowOpen').onclick = () => { const it = S.flow[S.active]; if (isTrack(it)) go('track', it); else openItem(it); };
   }
   bindNp(v); bindEq(v); bindCards(v, sh.filter(s => s !== flowShelf));
 }
@@ -123,8 +124,8 @@ function drawFlow() {
       if (d < bd) { bd = d; best = +c.dataset.i; }
     });
     if (best < 0) return;
-    if (best !== S.active) { S.active = best; drawFlow(); }
-    playItem(S.flow[best]);
+    if (best !== S.active) { S.active = best; drawFlow(); return; }   // ilk tık: ortaya getir
+    playItem(S.flow[best]);                                            // ortadakine tık: çal
   };
   const it = S.flow[a];
   $('#flowT').textContent = it?.title || ''; $('#flowA').textContent = it?.subtitle || '';
@@ -378,6 +379,58 @@ async function renderPage(v, it) {
   $('#pgPlay')?.addEventListener('click', () => R.play({ videoId: tracks[0]?.videoId, playlistId: p.playlistId }));
   bindCards(v, [{ items: tracks }, ...(p.shelves || [])]);
   setAmbient(p.thumb || it.thumb, p.title || 'x');
+}
+
+// ------------------------------------------------------------ şarkı detay sayfası
+function isTrack(it) { return !!(it && it.videoId && (it.type === 'song' || it.type === 'video' || it.type === 'non_music_track' || !it.browseId)); }
+const HEART = '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/>';
+async function renderTrack(v, it) {
+  v.innerHTML = loading();
+  const t = await R.track(it);
+  const kind = it.type === 'video' ? 'VİDEO' : 'ŞARKI';
+  const artists = (t.artists || []).map((a, i) => a.id ? `<button class="tr-link" data-artist="${i}">${esc(a.name)}</button>` : `<span>${esc(a.name)}</span>`).join(', ') || esc(t.subtitle || '');
+  const album = t.album ? (t.album.id ? `<button class="tr-link" data-album>${esc(t.album.name)}</button>` : esc(t.album.name)) : '';
+  const meta = [album, t.album?.year, t.duration].filter(Boolean).join(' · ');
+  const extra = (it.subtitle || '').split('•').map(x => x.trim()).filter(x => /görüntüleme|dinlenme|views|oynatma/i.test(x)).join(' · ');
+  const queue = t.queue || [];
+  const related = t.related || [];
+  v.innerHTML = `
+    <div class="tr-hero" style="--tr-bg:url('${esc(t.thumb || '')}')">
+      <div class="tr-art ${it.type === 'video' ? 'wide' : ''}" style="${bg(t.thumb)}"></div>
+      <div class="tr-info">
+        <div class="label-red">${kind}</div>
+        <h1>${esc(t.title || it.title)}</h1>
+        <div class="tr-artists">${artists}</div>
+        ${meta ? `<div class="muted tr-meta">${meta}</div>` : ''}
+        ${extra ? `<div class="muted tr-meta">${esc(extra)}</div>` : ''}
+        <div class="tr-actions">
+          <button class="btn-accent" id="trPlay"><svg viewBox="0 0 24 24" class="ic-fill">${PLAY}</svg> Çal</button>
+          <button class="btn-ghost" id="trRadio">Radyo başlat</button>
+          <button class="tr-icon ${t.liked ? 'on' : ''}" id="trLike" title="Beğen" aria-pressed="${!!t.liked}"><svg viewBox="0 0 24 24">${HEART}</svg></button>
+          <button class="tr-icon" id="trAdd" title="Çalma listesine ekle"><svg viewBox="0 0 24 24" class="ic"><path d="M3 6h12M3 12h12M3 18h7M18 13v8M14 17h8"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="tr-cols">
+      <section class="glass card-box"><div class="label-red">SIRADAKİ · RADYO</div>
+        ${queue.length ? `<div class="tracks tr-queue">${queue.map((q, i) => trackHtml(q, i, 0)).join('')}</div>` : '<div class="muted" style="font-size:13px">Sıradaki şarkılar alınamadı.</div>'}</section>
+      <section class="glass card-box"><div class="label-red">ŞARKI SÖZLERİ</div>
+        ${t.lyrics && t.lyrics.text ? `<div class="tr-lyrics">${esc(t.lyrics.text)}</div>${t.lyrics.source ? `<div class="muted" style="font-size:11px">${esc(t.lyrics.source)}</div>` : ''}` : '<div class="muted" style="font-size:13px">Bu şarkı için YouTube Music’te söz bulunmuyor.</div>'}</section>
+    </div>
+    ${related.map((s, i) => shelfHtml(s, i + 1)).join('')}`;
+  bindCards(v, [{ items: queue }, ...related]);
+  const playIt = { ...it, videoId: t.videoId, title: t.title || it.title };
+  $('#trPlay').onclick = () => playItem(playIt);
+  $('#trRadio').onclick = () => R.play({ ...playIt, playlistId: t.playlistId || ('RDAMVM' + t.videoId) });
+  $('#trAdd').onclick = () => openAddToPlaylist(playIt);
+  $('#trLike').onclick = async () => {
+    const b = $('#trLike'); const want = !b.classList.contains('on');
+    b.disabled = true; const r = await R.likeId({ videoId: t.videoId, want }); b.disabled = false;
+    if (r.ok) { b.classList.toggle('on', want); b.setAttribute('aria-pressed', want); toast(want ? 'Beğenilenlere eklendi' : 'Beğenilenlerden çıkarıldı'); } else toast(r.message);
+  };
+  $$('[data-artist]', v).forEach(b => b.onclick = () => { const a = t.artists[+b.dataset.artist]; go('page', { type: 'artist', browseId: a.id, id: a.id, title: a.name }); });
+  $('[data-album]', v)?.addEventListener('click', () => go('page', { type: 'album', browseId: t.album.id, id: t.album.id, title: t.album.name }));
+  setAmbient(t.thumb, t.title || 'x');
 }
 
 // ------------------------------------------------------------ şimdi çalıyor sayfası

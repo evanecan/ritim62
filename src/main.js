@@ -193,7 +193,19 @@ function eqPayload() {
 }
 
 ipcMain.on('ytm:levels', (_e, lv) => broadcast('player:levels', lv));
+let likeAskedFor = '';
+async function refreshLikeFor(title) {
+  try {
+    const vid = await currentVideoId();
+    if (!vid || title !== (lastState?.title || '')) return;
+    const st = await likeStatusOf(vid);
+    if (st == null || title !== (lastState?.title || '')) return;
+    likedOverride.set(title, st);
+    broadcast('player:state', { ...lastState, liked: st });
+  } catch (e) { }
+}
 ipcMain.on('ytm:state', (_e, st) => {
+  if (st.title && st.title !== likeAskedFor && ytLoggedIn) { likeAskedFor = st.title; setTimeout(() => refreshLikeFor(st.title), 800); }
   if (st.title && likedOverride.has(st.title)) st.liked = likedOverride.get(st.title);
   lastState = st;
   broadcast('player:state', st);
@@ -800,7 +812,7 @@ async function ytmApi(endpoint, body) {
   })()`;
   const res = await ytmEval(js);
   if (!res) return { ok: false, status: 0, error: 'NOPAGE' };
-  dlog('YTM', endpoint, res.ok ? 'OK ' + res.status : 'HATA ' + res.status, JSON.stringify(body).slice(0, 1500), res.ok ? JSON.stringify(res.data || {}).slice(0, 800) : (res.raw || res.error));
+  dlog('YTM', endpoint, res.ok ? 'OK ' + res.status : 'HATA ' + res.status, JSON.stringify(body).slice(0, 1500), res.ok ? (endpoint === 'next' ? '' : JSON.stringify(res.data || {}).slice(0, 800)) : (res.raw || res.error));
   if (!res.ok) console.warn('YTM isteği başarısız', endpoint, res.status, res.error);
   return res;
 }
@@ -889,6 +901,19 @@ async function currentVideoId() {
 function syncLikeButton(want) {
   ytmEval(`(() => { const h = document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer'); if (h) h.setAttribute('like-status', ${want ? "'LIKE'" : "'INDIFFERENT'"}); })()`);
 }
+// Bir şarkının beğeni durumu (YouTube Music'in "next" cevabındaki beğen düğmesinden)
+async function likeStatusOf(vid) {
+  const r = await ytmApi('next', { videoId: vid, isAudioOnly: true });
+  if (!r.ok || !r.data) return null;
+  let found = null;
+  (function w(o) {
+    if (found !== null || !o || typeof o !== 'object') return;
+    const lb = o.likeButtonRenderer;
+    if (lb && lb.likeStatus && (!lb.target || !lb.target.videoId || lb.target.videoId === vid)) { found = lb.likeStatus === 'LIKE'; return; }
+    for (const k in o) w(o[k]);
+  })(r.data);
+  return found;
+}
 async function toggleLike() {
   const title = lastState?.title || '';
   if (!title) return { ok: false, message: 'Şu an çalan bir şarkı yok.' };
@@ -929,6 +954,51 @@ async function toggleLike() {
   return { ok: false, message: ytLoggedIn ? 'Beğeni kaydedilemedi, birazdan tekrar dene.' : 'Beğenmek için önce YouTube Music hesabını bağla (Ayarlar → Giriş yap).' };
 }
 ipcMain.handle('player:like', () => toggleLike());
+const bigThumb = (u) => String(u || '').replace(/=w\d+-h\d+[^&?#]*/, '=w600-h600-l90-rj').replace(/\/(default|mqdefault|sddefault)\.jpg/, '/hqdefault.jpg');
+ipcMain.handle('yt:track', async (_e, it) => {
+  const vid = it.videoId;
+  const out = { videoId: vid, title: it.title, subtitle: it.subtitle, thumb: bigThumb(it.thumb), type: it.type };
+  const [nx, rel, ly, like] = await Promise.allSettled([
+    withUser(c => c.music.getUpNext(vid)),
+    withUser(c => c.music.getRelated(vid)),
+    withUser(c => c.music.getLyrics(vid)),
+    ytLoggedIn ? likeStatusOf(vid) : Promise.resolve(null),
+  ]);
+  if (nx.status === 'fulfilled' && nx.value) {
+    const panel = nx.value;
+    const vids = (panel.contents || []).filter(x => x && x.video_id);
+    const self = vids.find(x => x.video_id === vid) || vids.find(x => x.selected) || vids[0];
+    const thumbOf = (x) => { const t = x?.thumbnail?.contents || x?.thumbnail || []; const a = Array.isArray(t) ? t : []; return a.length ? a[a.length - 1].url : ''; };
+    if (self) {
+      out.title = T(self.title) || out.title;
+      out.artists = (self.artists || []).map(a => ({ name: a.name, id: a.channel_id })).filter(a => a.name);
+      if (!out.artists.length && self.author) out.artists = [{ name: self.author }];
+      if (self.album) out.album = { name: self.album.name, id: self.album.id, year: /^\d{4}$/.test(self.album.year || '') ? self.album.year : '' };
+      out.duration = self.duration?.text || '';
+      if (!out.thumb) out.thumb = bigThumb(thumbOf(self));
+    }
+    out.playlistId = panel.playlist_id || null;
+    out.queue = vids.filter(x => x !== self).slice(0, 30).map(x => ({
+      type: 'song', videoId: x.video_id, title: T(x.title), subtitle: x.author || (x.artists || []).map(a => a.name).join(', '),
+      album: x.album?.name || '', duration: x.duration?.text || '', thumb: thumbOf(x), playlistId: panel.playlist_id || null,
+    }));
+  } else dlog('PARCA-SIRA-HATA', String(nx.reason?.message || nx.reason));
+  if (rel.status === 'fulfilled' && rel.value) {
+    try { out.related = shelves(rel.value.contents || []); } catch (e) { }
+  }
+  if (ly.status === 'fulfilled' && ly.value) out.lyrics = { text: T(ly.value.description), source: T(ly.value.footer) };
+  if (like.status === 'fulfilled') out.liked = like.value;
+  return out;
+});
+ipcMain.handle('yt:likeId', async (_e, { videoId, want }) => {
+  const r = await ytmApi(want ? 'like/like' : 'like/removelike', { target: { videoId } });
+  if (!r.ok) return { ok: false, message: r.error === 'NOTLOGGED' ? 'Beğenmek için YouTube Music hesabını bağla.' : 'Beğeni kaydedilemedi, birazdan tekrar dene.' };
+  plMark(videoId, 'LM', want);
+  const cur = await currentVideoId();
+  if (cur === videoId && lastState?.title) { likedOverride.set(lastState.title, want); broadcast('player:state', { ...lastState, liked: want }); syncLikeButton(want); }
+  return { ok: true, liked: want };
+});
+
 // ---- çalma listesine ekleme (YouTube Music'in kendi "Listeye kaydet" penceresiyle aynı uç noktalar)
 function plText(t) { return (t?.runs || []).map(r => r.text).join('') || t?.simpleText || ''; }
 function plThumb(o) { const th = o?.thumbnail?.thumbnails || o?.thumbnails || []; return th.length ? th[th.length - 1].url : ''; }

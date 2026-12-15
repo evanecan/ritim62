@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('ritim', {
   library: () => ipcRenderer.invoke('yt:library'),
   search: (q) => ipcRenderer.invoke('yt:search', q),
   page: (item) => ipcRenderer.invoke('yt:page', item),
+  track: (item) => ipcRenderer.invoke('yt:track', item),
+  likeId: (a) => ipcRenderer.invoke('yt:likeId', a),
   play: (item) => ipcRenderer.invoke('player:play', item),
   cmd: (cmd, arg) => ipcRenderer.send('player:cmd', { cmd, arg }),
   videoRect: (r) => ipcRenderer.send('ui:videoRect', r),
