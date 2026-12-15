@@ -65,7 +65,7 @@ async function render() {
     else if (S.view === 'spotify') await renderSpotify(v);
     else if (S.view === 'sppage') await renderSpPage(v, S.arg);
     else if (S.view === 'library') await renderLibrary(v);
-    else if (S.view === 'search') await renderShelves(v, `“${S.arg}” için sonuçlar`, () => R.search(S.arg));
+    else if (S.view === 'search') await renderSearch(v, S.arg);
     else if (S.view === 'page') await renderPage(v, S.arg);
     else if (S.view === 'settings') await renderSettings(v);
   } catch (e) {
@@ -112,11 +112,20 @@ function drawFlow() {
     const tx = d * 120 + s * 110, tz = d === 0 ? 60 : -140 - ad * 20, ry = d === 0 ? 0 : -s * 58;
     return `<button class="cov" data-i="${i}" aria-label="${esc(it.title)}" style="${bg(it.thumb)};transform:translateX(${tx}px) translateZ(${tz}px) rotateY(${ry}deg);z-index:${20 - ad};filter:brightness(${d === 0 ? 1 : .6});opacity:${ad > 4 ? 0 : 1};${it.type === 'artist' ? 'border-radius:50%' : ''}"><span class="refl"></span></button>`;
   }).join('');
-  $$('.cov', box).forEach(b => b.onclick = () => {
-    const i = +b.dataset.i;
-    if (i !== S.active) { S.active = i; drawFlow(); }
-    playItem(S.flow[i]);
-  });
+  // Yan kapaklar 3B'de kutunun arkasında kaldığı için tıklamayı kutu karşılar ve fareye en yakın kapağı seçer
+  box.onclick = (e) => {
+    let best = -1, bd = Infinity;
+    $$('.cov', box).forEach(c => {
+      if (c.style.opacity === '0') return;
+      const r = c.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      const d = Math.abs(e.clientX - (r.left + r.width / 2)) - (inside ? 1e4 : 0) - (+c.dataset.i === S.active && inside ? 1e5 : 0);
+      if (d < bd) { bd = d; best = +c.dataset.i; }
+    });
+    if (best < 0) return;
+    if (best !== S.active) { S.active = best; drawFlow(); }
+    playItem(S.flow[best]);
+  };
   const it = S.flow[a];
   $('#flowT').textContent = it?.title || ''; $('#flowA').textContent = it?.subtitle || '';
   if (!S.state.title) setAmbient(it?.thumb, it?.title || 'r');
@@ -247,6 +256,50 @@ function openItem(it) {
   if (it.type === 'spplaylist') return go('sppage', it);
   if (it.type === 'song' || it.type === 'video' || it.type === 'non_music_track' || (it.videoId && !it.browseId)) return playItem(it);
   go('page', it);
+}
+
+// ---- Arama: sonuçları türlere göre topla (YouTube her sonucu ayrı raf olarak gönderebiliyor)
+const SEARCH_GROUPS = [
+  ['song', 'Şarkılar'], ['video', 'Videolar'], ['album', 'Albümler'], ['artist', 'Sanatçılar'],
+  ['playlist', 'Çalma listeleri'], ['podcast', 'Podcast ve bölümler'], ['other', 'Diğer'],
+];
+function searchKind(it) {
+  const t = it.type || '';
+  if (t === 'song' || t === 'non_music_track') return 'song';
+  if (t === 'video') return 'video';
+  if (t === 'album' || t === 'single' || t === 'ep') return 'album';
+  if (t === 'artist' || t === 'channel' || t === 'profile') return 'artist';
+  if (t === 'playlist') return 'playlist';
+  if (t === 'episode' || t === 'podcast') return 'podcast';
+  return 'other';
+}
+async function renderSearch(v, q) {
+  const title = `“${q}” için sonuçlar`;
+  v.innerHTML = `<h1 class="greet">${esc(title)}</h1>` + loading();
+  const data = await R.search(q);
+  const seen = new Set(), all = [];
+  for (const sh of data.shelves || []) for (const it of sh.items || []) {
+    const k = (it.type || '') + ':' + (it.videoId || it.browseId || it.playlistId || it.id || it.title);
+    if (seen.has(k)) continue; seen.add(k); all.push(it);
+  }
+  if (!all.length) { v.innerHTML = `<h1 class="greet">${esc(title)}</h1><div class="notice">Sonuç bulunamadı.</div>`; return; }
+  const top = all[0];
+  const groups = SEARCH_GROUPS.map(([k, t]) => ({ key: k, title: t, items: all.filter(i => i !== top && searchKind(i) === k) })).filter(g => g.items.length);
+  const sections = [{ items: [top] }, ...groups];
+  const topIsTrack = top.videoId && (searchKind(top) === 'song' || searchKind(top) === 'video');
+  v.innerHTML = `<h1 class="greet">${esc(title)}</h1>
+    <div class="sr-top">
+      <div><div class="sec-head"><h2 class="sec">En iyi sonuç</h2></div>
+        <div class="card sr-best ${isRoundItem(top) ? 'rnd' : ''}" role="button" tabindex="0" data-s="0" data-i="0"><div class="art" style="${bg(top.thumb)}"><button class="go" aria-label="${esc(top.title)} çal" data-go><svg viewBox="0 0 24 24">${PLAY}</svg></button></div>
+          <div class="t">${esc(top.title)}</div><div class="s">${esc(top.subtitle)}</div>${topIsTrack ? '<button class="btn-accent sr-play" data-go>Çal</button>' : ''}</div></div>
+      ${groups[0] && groups[0].key === 'song' ? `<div style="min-width:0"><div class="sec-head"><h2 class="sec">Şarkılar</h2></div><div class="tracks">${groups[0].items.slice(0, 5).map((t, i) => trackHtml(t, i, 1)).join('')}</div></div>` : ''}
+    </div>
+    ${groups.map((g, gi) => {
+      const si = gi + 1;
+      if (g.key === 'song') return g.items.length > 5 ? `<div class="sec-head"><h2 class="sec">Diğer şarkılar</h2></div><div class="tracks">${g.items.slice(5).map((t, i) => trackHtml(t, i + 5, si)).join('')}</div>` : '';
+      return `<div class="sec-head"><h2 class="sec">${esc(g.title)} <span class="cnt">${g.items.length}</span></h2></div><div class="shelf ${g.key === 'artist' ? 'shelf-round' : ''}">${g.items.map((it, i) => cardHtml(it, si, i)).join('')}</div>`;
+    }).join('')}`;
+  bindCards(v, sections);
 }
 
 async function renderShelves(v, title, fetcher) {

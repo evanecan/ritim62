@@ -1,5 +1,9 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.9 – 15 Aralık 2026
+- Ana sayfa kapak akışında yan kapaklara tıklama hiç algılanmıyordu (3B görünümde kutunun arkasında kalıyorlardı); artık tıklanan kapak ortaya gelip çalar.
+- Arama sayfası yeniden düzenlendi: En iyi sonuç, Şarkılar listesi, Videolar, Albümler, Sanatçılar, Çalma listeleri.
+
 ## 1.1.8 – 15 Aralık 2026
 - Ana sayfadaki kapak akışında herhangi bir kapağa tıklamak onu ortaya getirip çalar.
 - Yalnızca sayfa kimliği olan öğeler (albüm/single/sanatçı) önce ilk şarkısı bulunarak çalınır.
