@@ -739,7 +739,7 @@ function watchPlayback(target, title, subtitle) {
         }
       }, 7000);
     }
-  }, 7000);
+  }, 5000);
 }
 // ---- YouTube Music sayfasının kendi oynatıcısına doğrudan komut (gizli düğmelere tıklamaktan daha güvenilir)
 function ytmEval(js) {
@@ -893,6 +893,7 @@ async function toggleLike() {
       likedOverride.set(title, want);
       broadcast('player:state', { ...lastState, liked: want });
       syncLikeButton(want);
+      { const set = plAdded.get(vid) || new Set(); if (want) set.add('LM'); else set.delete('LM'); plAdded.set(vid, set); }
       return { ok: true, liked: want };
     }
     // 2) yedek: uygulamanın istemcisi
@@ -928,6 +929,7 @@ async function userClient() {
 async function videoIdOr(vid) { return vid || await currentVideoId(); }
 ipcMain.handle('diag:read', () => { try { const f = path.join(app.getPath('userData'), 'ritim62-tani.log'); const t = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; return t.split('\n').slice(-300).join('\n'); } catch (e) { return ''; } });
 ipcMain.handle('diag:open', () => { const f = path.join(app.getPath('userData'), 'ritim62-tani.log'); if (!fs.existsSync(f)) fs.writeFileSync(f, ''); shell.showItemInFolder(f); return f; });
+const plAdded = new Map();   // videoId → bu oturumda eklendiği listeler (sunucu üyeliği geç bildirebiliyor)
 ipcMain.handle('pl:list', async (_e, vid) => {
   try {
     const v = await videoIdOr(vid);
@@ -947,7 +949,10 @@ ipcMain.handle('pl:list', async (_e, vid) => {
         const ep = (x) => x?.playlistEditEndpoint || x?.addToPlaylistServiceEndpoint?.playlistEditEndpoint || null;
         const addEp = ep(p.addToPlaylistServiceEndpoint) || ep(p.addToPlaylistCommand) || ep(p.addToPlaylistEndpoint);
         const remEp = ep(p.removeFromPlaylistServiceEndpoint) || ep(p.removeFromPlaylistCommand) || ep(p.removeFromPlaylistEndpoint);
-        out.push({ id: p.playlistId, title: plText(p.title), has: p.containsSelectedVideos === 'ALL', thumb: plThumb(p.thumbnail), addEp, remEp });
+        const liked = p.addToPlaylistServiceEndpoint?.likeEndpoint?.status || p.likeEndpoint?.status;
+        const has = p.containsSelectedVideos === 'ALL' || p.containsSelectedVideos === 'SOME' || (p.playlistId === 'LM' && liked === 'LIKE') || (plAdded.get(v) || new Set()).has(p.playlistId);
+        dlog('LISTE-UYELIK', { id: p.playlistId, contains: p.containsSelectedVideos, liked, keys: Object.keys(p).join(',') });
+        out.push({ id: p.playlistId, title: plText(p.title), has, thumb: plThumb(p.thumbnail), addEp, remEp });
         return;
       }
       for (const k in o) w(o[k]);
@@ -991,6 +996,10 @@ ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp,
     const bare = String(playlistId || '').replace(/^VL/, '');
     const act = add ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId } : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
     // 1) YouTube Music'in pencerede kullandığı hazır komut, 2) sade istek, 3) tekrarları atla seçeneğiyle
+    if (bare === 'LM') {
+      const r = await ytmApi(add ? 'like/like' : 'like/removelike', { target: { videoId } });
+      if (r.ok) { const set = plAdded.get(videoId) || new Set(); if (add) set.add('LM'); else set.delete('LM'); plAdded.set(videoId, set); return { ok: true }; }
+    }
     const tries = [];
     const ready = add ? addEp : remEp;
     if (ready && ready.playlistId) tries.push(ready);
@@ -1000,7 +1009,10 @@ ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp,
     for (const body of tries) {
       const r = await ytmApi('browse/edit_playlist', body);
       if (r.error === 'NOTLOGGED') throw new Error('NOAUTH');
-      if (r.ok && (!r.data?.status || r.data.status === 'STATUS_SUCCEEDED')) return { ok: true };
+      if (r.ok && (!r.data?.status || r.data.status === 'STATUS_SUCCEEDED')) {
+        const set = plAdded.get(videoId) || new Set(); if (add) set.add(playlistId); else set.delete(playlistId); plAdded.set(videoId, set);
+        return { ok: true };
+      }
       last = r.ok ? r.data?.status : 'HTTP ' + (r.status || '?') + (r.error ? ' ' + r.error : '');
       console.warn('Liste düzenleme denemesi başarısız', JSON.stringify(body).slice(0, 300), last);
     }

@@ -335,7 +335,9 @@ async function renderLibrary(v) {
   if (d.error) { v.innerHTML = `<h1 class="greet">Kitaplığım</h1><div class="notice">${esc(d.error)}<br><button class="btn-accent" id="libCk" style="margin-top:12px">Tarayıcı oturumuyla bağlan</button></div>`; $('#libCk').onclick = () => openConnect('cookie'); return; }
   // tekrarları ayıkla
   const seen = new Set(), all = [];
-  for (const it of [{ id: 'LM', type: 'playlist', playlistId: 'LM', title: 'Beğenilen Şarkılar', subtitle: 'Otomatik liste · beğendiğin şarkılar', thumb: '', liked: true }, ...d.items]) {
+  const libLM = d.items.find(i => i.playlistId === 'LM' || i.browseId === 'VLLM' || i.id === 'VLLM');
+  const likedItem = { id: 'LM', type: 'playlist', playlistId: 'LM', title: libLM?.title || 'Beğenilen Şarkılar', subtitle: libLM?.subtitle || 'Otomatik liste · beğendiğin şarkılar', thumb: '', liked: true };
+  for (const it of [likedItem, ...d.items.filter(i => i !== libLM)]) {
     const k = (it.type || '') + ':' + (it.playlistId || it.browseId || it.id || it.title);
     if (seen.has(k)) continue; seen.add(k); all.push(it);
   }

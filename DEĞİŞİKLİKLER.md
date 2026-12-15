@@ -1,5 +1,10 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.2.1 – 15 Aralık 2026
+- "Çalma listesine ekle" penceresi şarkının hangi listelerde olduğunu doğru gösterir (Beğenilenler dahil); işaretliye tıklamak listeden çıkarır.
+- Kitaplıkta beğenilenler listesi hesabındaki adıyla (ör. "Beğendiğim müzikler") tek kez görünür.
+- Oynatılamayan kayıtta yedek daha çabuk devreye girer.
+
 ## 1.2.0 – 15 Aralık 2026
 - YouTube Music'in artık oynatmadığı kayıtlar (ör. ana sayfadaki eski "Ax U Eman" kartı) için aynı şarkının çalınabilen sürümü otomatik bulunup çalınır.
 - Ayarlar → Tanılama günlüğü → Göster: günlük uygulamanın içinde okunabilir.
