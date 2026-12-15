@@ -1,5 +1,8 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.2.5 – 15 Aralık 2026
+- Arama YouTube Music'teki gibi uzun liste verir: Şarkılar (50'ye kadar, ilk 15 görünür, "Tümünü göster"), Videolar (30'a kadar, geniş küçük resimli satırlar), ardından albümler, sanatçılar, listeler. En iyi sonuçta "Aç" şarkı sayfasını açar.
+
 ## 1.2.4 – 15 Aralık 2026
 - Ana sayfa kapak akışı: yan kapağa ilk tıklama ortaya getirir, ortadakine tıklama çalar.
 - Kapağın altındaki "Aç" şarkı detay sayfasını açar: kapak, sanatçı ve albüm bağlantıları, süre, Çal / Radyo başlat / Beğen / Listeye ekle, sıradaki radyo şarkıları, şarkı sözleri ve benzer içerikler.

@@ -278,29 +278,46 @@ async function renderSearch(v, q) {
   const title = `“${q}” için sonuçlar`;
   v.innerHTML = `<h1 class="greet">${esc(title)}</h1>` + loading();
   const data = await R.search(q);
+  const keyOf = (it) => (it.videoId || it.browseId || it.playlistId || it.id || it.title);
   const seen = new Set(), all = [];
   for (const sh of data.shelves || []) for (const it of sh.items || []) {
-    const k = (it.type || '') + ':' + (it.videoId || it.browseId || it.playlistId || it.id || it.title);
+    const k = (it.type || '') + ':' + keyOf(it);
     if (seen.has(k)) continue; seen.add(k); all.push(it);
   }
-  if (!all.length) { v.innerHTML = `<h1 class="greet">${esc(title)}</h1><div class="notice">Sonuç bulunamadı.</div>`; return; }
   const top = all[0];
-  const groups = SEARCH_GROUPS.map(([k, t]) => ({ key: k, title: t, items: all.filter(i => i !== top && searchKind(i) === k) })).filter(g => g.items.length);
-  const sections = [{ items: [top] }, ...groups];
-  const topIsTrack = top.videoId && (searchKind(top) === 'song' || searchKind(top) === 'video');
+  // Şarkılar ve videolar: YouTube Music'in kendi sıralamasıyla uzun liste (yoksa genel sonuçlardan)
+  const uniq = (arr) => { const u = new Set(); return arr.filter(i => i && i.videoId && !u.has(i.videoId) && u.add(i.videoId) && !(top && top.videoId === i.videoId)); };
+  const songs = uniq((data.songs && data.songs.length ? data.songs : all.filter(i => searchKind(i) === 'song')).map(i => ({ ...i, type: i.type === 'video' ? 'video' : 'song' })));
+  const videos = uniq((data.videos && data.videos.length ? data.videos : all.filter(i => searchKind(i) === 'video')).map(i => ({ ...i, type: 'video' })));
+  const others = SEARCH_GROUPS.filter(([k]) => k !== 'song' && k !== 'video')
+    .map(([k, t]) => ({ key: k, title: t, items: all.filter(i => i !== top && searchKind(i) === k) })).filter(g => g.items.length);
+  if (!top && !songs.length && !videos.length) { v.innerHTML = `<h1 class="greet">${esc(title)}</h1><div class="notice">Sonuç bulunamadı.</div>`; return; }
+  const sections = [{ items: top ? [top] : [] }, { items: songs }, { items: videos }, ...others];
+  const topIsTrack = top && top.videoId && (searchKind(top) === 'song' || searchKind(top) === 'video');
+  const SHOW = 15;
+  const vidRow = (it, i) => `<button class="vid-row" data-s="2" data-i="${i}"><span class="vt" style="${bg(it.thumb)}">${it.duration ? `<em>${esc(it.duration)}</em>` : ''}</span><span style="min-width:0"><b>${esc(it.title)}</b><small>${esc(it.subtitle)}</small></span><span class="trk-add" role="button" tabindex="0" title="Çalma listesine ekle" data-add>＋</span></button>`;
   v.innerHTML = `<h1 class="greet">${esc(title)}</h1>
     <div class="sr-top">
-      <div><div class="sec-head"><h2 class="sec">En iyi sonuç</h2></div>
+      ${top ? `<div><div class="sec-head"><h2 class="sec">En iyi sonuç</h2></div>
         <div class="card sr-best ${isRoundItem(top) ? 'rnd' : ''}" role="button" tabindex="0" data-s="0" data-i="0"><div class="art" style="${bg(top.thumb)}"><button class="go" aria-label="${esc(top.title)} çal" data-go><svg viewBox="0 0 24 24">${PLAY}</svg></button></div>
-          <div class="t">${esc(top.title)}</div><div class="s">${esc(top.subtitle)}</div>${topIsTrack ? '<button class="btn-accent sr-play" data-go>Çal</button>' : ''}</div></div>
-      ${groups[0] && groups[0].key === 'song' ? `<div style="min-width:0"><div class="sec-head"><h2 class="sec">Şarkılar</h2></div><div class="tracks">${groups[0].items.slice(0, 5).map((t, i) => trackHtml(t, i, 1)).join('')}</div></div>` : ''}
+          <div class="t">${esc(top.title)}</div><div class="s">${esc(top.subtitle)}</div>
+          <div style="display:flex;gap:8px;margin-top:12px">${topIsTrack ? '<button class="btn-accent" data-go>Çal</button><button class="btn-ghost" data-open>Aç</button>' : '<button class="btn-ghost" data-open>Aç</button>'}</div></div></div>` : ''}
+      ${songs.length ? `<div style="min-width:0"><div class="sec-head"><h2 class="sec">Şarkılar <span class="cnt">${songs.length}</span></h2></div>
+        <div class="tracks" id="srSongs">${songs.map((t, i) => trackHtml(t, i, 1)).join('')}</div>
+        ${songs.length > SHOW ? `<button class="btn-ghost sr-more" id="srMore">Tümünü göster (${songs.length})</button>` : ''}</div>` : ''}
     </div>
-    ${groups.map((g, gi) => {
-      const si = gi + 1;
-      if (g.key === 'song') return g.items.length > 5 ? `<div class="sec-head"><h2 class="sec">Diğer şarkılar</h2></div><div class="tracks">${g.items.slice(5).map((t, i) => trackHtml(t, i + 5, si)).join('')}</div>` : '';
-      return `<div class="sec-head"><h2 class="sec">${esc(g.title)} <span class="cnt">${g.items.length}</span></h2></div><div class="shelf ${g.key === 'artist' ? 'shelf-round' : ''}">${g.items.map((it, i) => cardHtml(it, si, i)).join('')}</div>`;
-    }).join('')}`;
+    ${videos.length ? `<div class="sec-head"><h2 class="sec">Videolar <span class="cnt">${videos.length}</span></h2></div><div class="vid-list">${videos.map(vidRow).join('')}</div>` : ''}
+    ${others.map((g, gi) => `<div class="sec-head"><h2 class="sec">${esc(g.title)} <span class="cnt">${g.items.length}</span></h2></div><div class="shelf ${g.key === 'artist' ? 'shelf-round' : ''}">${g.items.map((it, i) => cardHtml(it, gi + 3, i)).join('')}</div>`).join('')}`;
   bindCards(v, sections);
+  // uzun şarkı listesi: önce ilk 15, "Tümünü göster" ile hepsi
+  const rows = $$('#srSongs .trk', v);
+  if (rows.length > SHOW) { rows.slice(SHOW).forEach(r => r.hidden = true); $('#srMore').onclick = (e) => { rows.forEach(r => r.hidden = false); e.target.remove(); }; }
+  $$('.vid-row', v).forEach(b => {
+    const it = videos[+b.dataset.i];
+    b.onclick = (e) => { if (e.target.closest('[data-add]')) { e.stopPropagation(); openAddToPlaylist(it); } else playItem(it); };
+    b.oncontextmenu = (e) => { e.preventDefault(); openAddToPlaylist(it); };
+  });
+  $('.sr-best [data-open]', v)?.addEventListener('click', (e) => { e.stopPropagation(); if (topIsTrack) go('track', top); else openItem(top); });
 }
 
 async function renderShelves(v, title, fetcher) {

@@ -561,9 +561,28 @@ ipcMain.handle('yt:library', async () => {
     return { loggedIn: true, items: [], needCookie: authMode !== 'cookie', error: authMode === 'cookie' ? 'Kitaplık şu an alınamadı. Bağlantıyı yenilemek için Ayarlar’dan tarayıcı oturumuyla yeniden bağlan.' : 'Cihaz koduyla girişte Google kitaplığa erişim vermiyor. Kitaplığın için tarayıcı oturumuyla bağlan.' };
   }
 });
+// Arama: genel sonuçlar + YouTube Music'teki gibi uzun şarkı ve video listeleri (devam sayfalarıyla)
+async function searchList(c, q, type, max) {
+  let s = await c.music.search(q, { type });
+  const items = [];
+  const add = (secs) => { for (const sec of secs || []) items.push(...itemsOf(sec)); };
+  add(Array.isArray(s.contents) ? s.contents : [s.contents]);
+  for (let n = 0; n < 3 && items.length < max && s && s.has_continuation; n++) {
+    try { s = await s.getContinuation(); add(s.contents ? [s.contents] : []); } catch (e) { break; }
+  }
+  return items.slice(0, max);
+}
 ipcMain.handle('yt:search', async (_e, q) => {
-  const s = await withAnon(c => c.music.search(q));
-  return { shelves: shelves(s.contents) };
+  const [gen, songs, videos] = await Promise.allSettled([
+    withAnon(c => c.music.search(q)),
+    withAnon(c => searchList(c, q, 'song', 50)),
+    withAnon(c => searchList(c, q, 'video', 30)),
+  ]);
+  return {
+    shelves: gen.status === 'fulfilled' ? shelves(gen.value.contents) : [],
+    songs: songs.status === 'fulfilled' ? songs.value : [],
+    videos: videos.status === 'fulfilled' ? videos.value : [],
+  };
 });
 ipcMain.handle('yt:page', async (_e, it) => withUser(c => pageOf(c, it)));
 async function pageOf(c, it) {
