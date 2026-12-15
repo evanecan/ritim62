@@ -1,27 +1,58 @@
 # Ritim62 – sürüm yayınlama
-# "v1.2.0" gibi bir etiket gönderildiğinde Windows kurulumunu derler ve GitHub Releases'a yükler.
+# main dalına gönderim yapıldığında package.json'daki sürüme bakar; o sürüm GitHub Releases'ta
+# henüz yoksa Windows kurulumunu derler, "v<sürüm>" etiketiyle yayınlar.
 # Kurulu Ritim62 uygulamaları bu sürümü kendiliğinden bulur, indirir ve kurmak için sorar.
+# Yeni sürüm çıkarmak için: package.json'da "version" değerini artırıp main'e göndermek yeterli.
 name: Sürüm yayınla
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: yayinla
+  cancel-in-progress: false
+
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Sürüm zaten yayınlanmış mı?
+        id: kontrol
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "surum=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json isDraft -q '.isDraft' 2>/dev/null | grep -q false; then
+            echo "v$V zaten yayınlanmış, atlanıyor."
+            echo "atla=1" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v4
+        if: steps.kontrol.outputs.atla != '1'
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: steps.kontrol.outputs.atla != '1'
       - name: Derle ve yayınla
+        if: steps.kontrol.outputs.atla != '1'
+        shell: bash
         run: npx electron-builder --win nsis --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Taslağı yayına al
+        if: steps.kontrol.outputs.atla != '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=${{ steps.kontrol.outputs.surum }}
+          gh release edit "v$V" --repo "$GITHUB_REPOSITORY" --draft=false --latest --title "Ritim62 $V" || true
