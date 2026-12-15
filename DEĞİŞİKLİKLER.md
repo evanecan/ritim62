@@ -1,5 +1,11 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.7 – 15 Aralık 2026
+- Kitaplığım yeniden düzenlendi: üstte Beğenilen Şarkılar ve otomatik listeler, altında Çalma listeleri / Sanatçılar / Albümler / Kanallar bölümleri; filtre düğmeleri ve "Kitaplıkta ara".
+- Sanatçı ve kanal kartlarının küçülüp üst üste binmesi düzeltildi (ana sayfadaki sanatçı rafları dahil).
+- Beğenilen Şarkılar'a kalpli kapak.
+- Güncellemeler artık sessiz kurulur ve uygulama kendiliğinden yeniden açılır.
+
 ## 1.1.6 – 15 Aralık 2026
 - Tanılama günlüğü (Ayarlar → Tanılama günlüğü → Günlüğü aç): beğeni ve çalma listesi isteklerinin ayrıntılı kaydı.
 - Listeye ekleme reddedilirse çalan şarkı YouTube Music sayfasının kendi "Çalma listesine kaydet" menüsüyle eklenir.

@@ -206,7 +206,7 @@ function updateEqLabel() { const e = S.settings?.eq; $('#eqLabel').textContent =
 
 // ------------------------------------------------------------ kartlar ve raflar
 function cardHtml(it, si, ii) {
-  const cls = it.type === 'artist' ? 'round' : (it.type === 'video' ? 'wide' : '');
+  const cls = isRoundItem(it) ? 'rnd' : (it.type === 'video' ? 'wide' : '');
   return `<div class="card ${cls}" role="button" tabindex="0" data-s="${si}" data-i="${ii}"><div class="art" style="${bg(it.thumb)}"><button class="go" aria-label="${esc(it.title)} çal" data-go><svg viewBox="0 0 24 24">${PLAY}</svg></button></div><div class="t">${esc(it.title)}</div><div class="s">${esc(it.subtitle)}</div></div>`;
 }
 function trackHtml(t, i, si) {
@@ -256,15 +256,57 @@ async function renderShelves(v, title, fetcher) {
   bindCards(v, sh);
 }
 
+// ---- Kitaplığım: türlere ayrılmış, filtrelenebilir düzen
+function isRoundItem(it) { return it.type === 'artist' || it.type === 'channel' || it.type === 'profile' || /^(Sanatçı|Profil|Kanal)\b/i.test(it.subtitle || ''); }
+function libKind(it) {
+  const sub = it.subtitle || '';
+  if (it.id === 'LM' || /otomatik/i.test(sub)) return 'auto';
+  if (it.type === 'artist' || /^Sanatçı/i.test(sub)) return 'artist';
+  if (it.type === 'channel' || it.type === 'profile' || /^(Profil|Kanal)/i.test(sub)) return 'channel';
+  if (it.type === 'album' || /^(Albüm|Single|Tekli|EP)\b/i.test(sub)) return 'album';
+  if (it.type === 'playlist' || /listesi/i.test(sub)) return 'playlist';
+  if (it.type === 'podcast' || /podcast/i.test(sub)) return 'podcast';
+  return 'other';
+}
+const LIB_GROUPS = [
+  ['playlist', 'Çalma listelerin'], ['artist', 'Sanatçılar'], ['album', 'Albümler'],
+  ['channel', 'Kanallar ve profiller'], ['podcast', 'Podcast’ler'], ['other', 'Diğer'],
+];
+const LIB = { filter: 'all', q: '' };
+const LIB_NOUN = { playlist: 'çalma listesi', artist: 'sanatçı', album: 'albüm', channel: 'kanal', podcast: 'podcast', other: 'diğer' };
 async function renderLibrary(v) {
   v.innerHTML = '<h1 class="greet">Kitaplığım</h1>' + loading();
   const d = await R.library();
   if (!d.loggedIn) { v.innerHTML = `<h1 class="greet">Kitaplığım</h1><div class="notice">Kitaplığını görmek için Google hesabınla giriş yap. <button class="btn-accent" id="libLogin" style="margin-left:8px">Giriş yap</button></div>`; $('#libLogin').onclick = () => startLogin(); return; }
   if (d.error) { v.innerHTML = `<h1 class="greet">Kitaplığım</h1><div class="notice">${esc(d.error)}<br><button class="btn-accent" id="libCk" style="margin-top:12px">Tarayıcı oturumuyla bağlan</button></div>`; $('#libCk').onclick = () => openConnect('cookie'); return; }
-  const liked = { id: 'LM', type: 'playlist', playlistId: 'LM', title: 'Beğenilen Şarkılar', subtitle: 'Otomatik liste', thumb: '' };
-  const items = [liked, ...d.items];
-  v.innerHTML = `<h1 class="greet">Kitaplığım</h1><div class="grid">${items.map((it, i) => cardHtml(it, 0, i)).join('')}</div>`;
-  bindCards(v, [{ items }]);
+  // tekrarları ayıkla
+  const seen = new Set(), all = [];
+  for (const it of [{ id: 'LM', type: 'playlist', playlistId: 'LM', title: 'Beğenilen Şarkılar', subtitle: 'Otomatik liste · beğendiğin şarkılar', thumb: '', liked: true }, ...d.items]) {
+    const k = (it.type || '') + ':' + (it.playlistId || it.browseId || it.id || it.title);
+    if (seen.has(k)) continue; seen.add(k); all.push(it);
+  }
+  const auto = all.filter(i => libKind(i) === 'auto');
+  const groups = LIB_GROUPS.map(([k, t]) => ({ key: k, title: t, items: all.filter(i => libKind(i) === k) })).filter(g => g.items.length);
+  const draw = () => {
+    const q = LIB.q.trim().toLocaleLowerCase('tr');
+    const match = (it) => !q || String(it.title || '').toLocaleLowerCase('tr').includes(q);
+    const shown = groups.filter(g => LIB.filter === 'all' || LIB.filter === g.key).map(g => ({ ...g, items: g.items.filter(match) })).filter(g => g.items.length);
+    const autoShown = (LIB.filter === 'all' || LIB.filter === 'playlist') ? auto.filter(match) : [];
+    const sections = [{ items: autoShown }, ...shown];
+    const chips = [['all', 'Tümü', all.length], ...groups.map(g => [g.key, g.title.replace('Çalma listelerin', 'Çalma listeleri'), g.items.length])];
+    v.innerHTML = `<div class="lib-head"><div><h1 class="greet" style="margin:0">Kitaplığım</h1><div class="muted" style="margin-top:4px;font-size:13px">${all.length} öğe · ${groups.map(g => g.items.length + ' ' + LIB_NOUN[g.key]).join(' · ')}</div></div>
+      <label class="lib-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="libQ" placeholder="Kitaplıkta ara" value="${esc(LIB.q)}" autocomplete="off"></label></div>
+      <div class="lib-chips">${chips.map(([k, t, n]) => `<button class="chip ${LIB.filter === k ? 'on' : ''}" data-f="${k}">${esc(t)} <span>${n}</span></button>`).join('')}</div>
+      ${autoShown.length ? `<div class="lib-pins">${autoShown.map((it, i) => `<button class="lib-pin" data-s="0" data-i="${i}"><span class="pa ${it.liked ? 'liked' : ''}" style="${it.liked ? '' : bg(it.thumb)}">${it.liked ? '<svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg>' : ''}</span><span style="min-width:0"><b>${esc(it.title)}</b><small>${esc(it.subtitle)}</small></span></button>`).join('')}</div>` : ''}
+      ${shown.map((g) => { const si = sections.indexOf(sections.find(x => x.key === g.key)); return `<div class="sec-head"><h2 class="sec">${esc(g.title)} <span class="cnt">${g.items.length}</span></h2></div><div class="grid ${g.key === 'artist' || g.key === 'channel' ? 'grid-round' : ''}">${g.items.map((it, i) => cardHtml(it, si, i)).join('')}</div>`; }).join('')}
+      ${!autoShown.length && !shown.length ? '<div class="notice">Aramana uyan bir şey yok.</div>' : ''}`;
+    bindCards(v, sections);
+    $$('.lib-pin', v).forEach(b => { const it = autoShown[+b.dataset.i]; b.onclick = () => openItem(it); });
+    $$('[data-f]', v).forEach(b => b.onclick = () => { LIB.filter = b.dataset.f; draw(); });
+    const qi = $('#libQ', v);
+    qi.oninput = () => { LIB.q = qi.value; const pos = qi.selectionStart; draw(); const n = $('#libQ', v); n.focus(); n.setSelectionRange(pos, pos); };
+  };
+  draw();
 }
 
 async function renderPage(v, it) {
@@ -701,7 +743,7 @@ async function loadLib() {
     if (!d.loggedIn) { box.innerHTML = '<button class="lib-row" id="sideLogin"><span class="ph"></span><span><div class="n">Giriş yap</div><div class="m">Kitaplığını görmek için</div></span></button>'; $('#sideLogin').onclick = () => startLogin(); return; }
     if (d.error) { box.innerHTML = '<button class="lib-row" id="sideCk"><span class="ph"></span><span><div class="n">Kitaplığı bağla</div><div class="m">Tarayıcı oturumuyla</div></span></button>'; $('#sideCk').onclick = () => openConnect('cookie'); return; }
     const items = [{ id: 'LM', type: 'playlist', playlistId: 'LM', title: 'Beğenilen Şarkılar', subtitle: 'Otomatik liste' }, ...d.items].slice(0, 40);
-    box.innerHTML = items.map((it, i) => `<button class="lib-row" data-i="${i}">${it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : '<span class="ph"></span>'}<span style="min-width:0"><div class="n">${esc(it.title)}</div><div class="m">${esc(it.subtitle)}</div></span></button>`).join('');
+    box.innerHTML = items.map((it, i) => `<button class="lib-row" data-i="${i}">${(it.id === 'LM' || it.playlistId === 'LM') && !it.thumb ? '<span class="ph liked"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21.2l8.8-8.8a5.5 5.5 0 0 0 0-7.8z"/></svg></span>' : it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : '<span class="ph"></span>'}<span style="min-width:0"><div class="n">${esc(it.title)}</div><div class="m">${esc(it.subtitle)}</div></span></button>`).join('');
     $$('.lib-row', box).forEach(b => b.onclick = () => openItem(items[+b.dataset.i]));
   } catch { box.innerHTML = ''; }
 }
