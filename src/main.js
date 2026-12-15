@@ -602,7 +602,7 @@ function checkUpdates() {
 }
 ipcMain.handle('update:get', () => ({ ...updStatus, current: app.getVersion() }));
 ipcMain.on('update:check', () => checkUpdates());
-ipcMain.on('update:install', () => { if (updater && updStatus.state === 'ready') { quitting = true; updater.quitAndInstall(false, true); } });
+ipcMain.on('update:install', () => { if (updater && updStatus.state === 'ready') { quitting = true; updater.quitAndInstall(true, true); } });
 
 // ---------------------------------------------------------------- Spotify
 const { createSpotify } = require('./spotify');
