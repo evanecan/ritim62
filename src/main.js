@@ -205,6 +205,7 @@ async function refreshLikeFor(title) {
   } catch (e) { }
 }
 ipcMain.on('ytm:state', (_e, st) => {
+  if (st.paused || !st.title) { if (!pausedSince) pausedSince = Date.now(); } else pausedSince = 0;
   if (st.title && st.title !== likeAskedFor && ytLoggedIn) { likeAskedFor = st.title; setTimeout(() => refreshLikeFor(st.title), 800); }
   if (st.title && likedOverride.has(st.title)) st.liked = likedOverride.get(st.title);
   lastState = st;
@@ -629,14 +630,42 @@ function setupUpdater() {
     updater.on('update-not-available', () => setUpd({ state: 'latest' }));
     updater.on('download-progress', (p) => setUpd({ state: 'downloading', version: updStatus.version, percent: Math.round(p.percent || 0) }));
     updater.on('update-downloaded', (i) => {
-      setUpd({ state: 'ready', version: i.version });
-      if (tray) tray.displayBalloon?.({ title: 'Ritim62', content: `Yeni sürüm ${i.version} hazır. Ayarlar’dan yeniden başlatıp kurabilirsin.` });
+      setUpd({ state: 'ready', version: i.version, auto: !!settings.autoUpdate });
+      if (settings.autoUpdate) startAutoInstall(i.version);
+      else if (tray) tray.displayBalloon?.({ title: 'Ritim62', content: `Yeni sürüm ${i.version} hazır. Ayarlar’dan yeniden başlatıp kurabilirsin.` });
     });
     updater.on('error', (e) => {
       const m = String(e?.message || e);
       setUpd({ state: 'error', message: /404|Not Found|Cannot find/i.test(m) ? 'GitHub’da henüz yayınlanmış bir sürüm yok (github.com/evanecan/ritim62).' : 'Güncelleme denetlenemedi: ' + m.split('\n')[0].slice(0, 160) });
     });
   } catch (e) { console.error('Güncelleyici kurulamadı', e); updater = null; }
+}
+// İndirilen güncellemeyi kendiliğinden kur: müzik çalmıyorsa hemen (10 sn uyarıyla),
+// çalıyorsa müzik en az 30 sn duraklatılınca; uygulama kapanırken de kurulur (autoInstallOnAppQuit).
+let pausedSince = Date.now(), autoTimer = null, autoNotified = false;
+function isIdle() {
+  const st = lastState || {};
+  if (!st.title) return true;
+  return !!st.paused && pausedSince && Date.now() - pausedSince > 30000;
+}
+function startAutoInstall(version) {
+  clearInterval(autoTimer);
+  autoNotified = false;
+  autoTimer = setInterval(() => {
+    if (!updater || updStatus.state !== 'ready' || !settings.autoUpdate) { clearInterval(autoTimer); return; }
+    if (!isIdle()) {
+      if (!autoNotified) { autoNotified = true; broadcast('ui:toast', `Ritim62 ${version} indirildi; müzik durduğunda kendiliğinden kurulacak.`); }
+      return;
+    }
+    clearInterval(autoTimer);
+    broadcast('ui:toast', `Ritim62 ${version} kuruluyor… Uygulama birkaç saniye içinde yeniden açılacak.`);
+    setUpd({ ...updStatus, state: 'installing' });
+    setTimeout(() => {
+      if (!isIdle()) { setUpd({ ...updStatus, state: 'ready' }); startAutoInstall(version); return; }   // bu arada çalmaya başladıysa bekle
+      dlog('GUNCELLEME-OTOMATIK', version);
+      quitting = true; updater.quitAndInstall(true, true);
+    }, 10000);
+  }, 5000);
 }
 function checkUpdates() {
   if (!updater) { setUpd({ state: 'dev', message: 'Güncelleme denetimi yalnızca kurulu uygulamada çalışır.' }); return; }

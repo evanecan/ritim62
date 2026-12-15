@@ -4,7 +4,7 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 
 !define APPNAME "Ritim62"
-!define VERSION "1.2.5"
+!define VERSION "1.2.6"
 !define PUBLISHER "CANER62"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Ritim62"
 
@@ -15,7 +15,7 @@ InstallDirRegKey HKCU "Software\Ritim62" "InstallDir"
 RequestExecutionLevel user
 BrandingText "Ritim62 · Hazırlayan: CANER62"
 
-VIProductVersion "1.2.5.0"
+VIProductVersion "1.2.6.0"
 VIAddVersionKey /LANG=1055 "ProductName" "${APPNAME}"
 VIAddVersionKey /LANG=1055 "CompanyName" "${PUBLISHER}"
 VIAddVersionKey /LANG=1055 "FileDescription" "Ritim62 Kurulum"

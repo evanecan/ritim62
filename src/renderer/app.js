@@ -492,7 +492,7 @@ async function renderSettings(v) {
       <div class="set-row"><div><div class="h">Sürüm ${esc(s.version || '')}</div><div class="d" id="updMsg">Denetlenmedi</div><div class="upd-bar" id="updBar" hidden><i></i></div></div><button class="btn-ghost" id="updBtn">Güncellemeleri denetle</button></div>
       <div class="set-row"><div><div class="h">Tanılama günlüğü</div><div class="d">Beğeni ve çalma listesi işlemlerinin ayrıntılı kaydı. Bir şey ters giderse bu dosyayı gönder.</div></div><div style="display:flex;gap:8px"><button class="btn-ghost" id="diagShow">Göster</button><button class="btn-ghost" id="diagBtn">Dosyayı aç</button></div></div>
       <pre class="diag-view" id="diagView" hidden></pre>
-      ${row('autoUpdate', 'Otomatik güncelle', 'Yeni sürümleri GitHub’dan kendiliğinden indirir, kurmadan önce sorar')}
+      ${row('autoUpdate', 'Otomatik güncelle', 'Yeni sürümleri GitHub’dan indirir ve müzik çalmıyorken kendiliğinden kurar')}
       <span class="label-red" style="margin-top:14px">KLAVYE KISAYOLLARI</span>
       <div class="keys">
         <span>Oynat / Duraklat</span><kbd>Boşluk</kbd><span>Sonraki / Önceki</span><kbd>Ctrl + → / ←</kbd>
@@ -708,18 +708,18 @@ S.upd = null;
 function drawUpd(u) {
   S.upd = u;
   const tag = $('#verTag');
-  if (tag && S.settings) tag.textContent = u.state === 'ready' ? `${u.version} hazır · kur` : u.state === 'downloading' ? `sürüm ${S.settings.version} · %${u.percent || 0}` : 'sürüm ' + S.settings.version;
+  if (tag && S.settings) tag.textContent = u.state === 'installing' ? `${u.version} kuruluyor…` : u.state === 'ready' ? `${u.version} hazır · kur` : u.state === 'downloading' ? `sürüm ${S.settings.version} · %${u.percent || 0}` : 'sürüm ' + S.settings.version;
   tag?.classList.toggle('ver-new', u.state === 'ready');
   const msg = $('#updMsg'), btn = $('#updBtn'), bar = $('#updBar');
   if (!msg) return;
   const map = {
     idle: 'Denetlenmedi', checking: 'GitHub’da yeni sürüm aranıyor…', latest: 'En güncel sürümü kullanıyorsun.',
-    downloading: `Yeni sürüm ${esc(u.version || '')} indiriliyor… %${u.percent || 0}`, ready: `Yeni sürüm ${esc(u.version || '')} indirildi.`,
+    downloading: `Yeni sürüm ${esc(u.version || '')} indiriliyor… %${u.percent || 0}`, ready: `Yeni sürüm ${esc(u.version || '')} indirildi.${u.auto ? ' Müzik çalmıyorken kendiliğinden kurulacak.' : ''}`, installing: `Yeni sürüm ${esc(u.version || '')} kuruluyor…`,
     error: esc(u.message || 'Denetlenemedi'), dev: esc(u.message || '')
   };
   msg.innerHTML = map[u.state] || '';
   bar.hidden = u.state !== 'downloading'; if (!bar.hidden) $('i', bar).style.width = (u.percent || 0) + '%';
-  btn.textContent = u.state === 'ready' ? 'Yeniden başlat ve kur' : 'Güncellemeleri denetle';
+  btn.textContent = u.state === 'ready' ? 'Şimdi kur' : 'Güncellemeleri denetle';
   btn.className = u.state === 'ready' ? 'btn-accent' : 'btn-ghost';
   btn.disabled = u.state === 'checking' || u.state === 'downloading';
 }

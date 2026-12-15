@@ -1,5 +1,8 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.2.6 – 15 Aralık 2026
+- Güncellemeler indirildikten sonra kendiliğinden kurulur: müzik çalmıyorsa 10 sn uyarıyla hemen, çalıyorsa müzik 30 sn duraklatılınca ya da uygulama kapanırken. Ayarlar'daki düğme "Şimdi kur" oldu.
+
 ## 1.2.5 – 15 Aralık 2026
 - Arama YouTube Music'teki gibi uzun liste verir: Şarkılar (50'ye kadar, ilk 15 görünür, "Tümünü göster"), Videolar (30'a kadar, geniş küçük resimli satırlar), ardından albümler, sanatçılar, listeler. En iyi sonuçta "Aç" şarkı sayfasını açar.
 
