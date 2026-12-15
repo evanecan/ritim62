@@ -1,5 +1,10 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.2.0 – 15 Aralık 2026
+- YouTube Music'in artık oynatmadığı kayıtlar (ör. ana sayfadaki eski "Ax U Eman" kartı) için aynı şarkının çalınabilen sürümü otomatik bulunup çalınır.
+- Ayarlar → Tanılama günlüğü → Göster: günlük uygulamanın içinde okunabilir.
+- Uzun uyarılar ekranda daha uzun kalır.
+
 ## 1.1.9 – 15 Aralık 2026
 - Ana sayfa kapak akışında yan kapaklara tıklama hiç algılanmıyordu (3B görünümde kutunun arkasında kalıyorlardı); artık tıklanan kapak ortaya gelip çalar.
 - Arama sayfası yeniden düzenlendi: En iyi sonuç, Şarkılar listesi, Videolar, Albümler, Sanatçılar, Çalma listeleri.

@@ -678,11 +678,32 @@ ipcMain.handle('player:play', async (_e, it) => {
     if (!target.videoId && !target.playlistId) { broadcast('ui:toast', `“${it.title || 'Bu öğe'}” çalınamadı: içinde çalınacak şarkı bulunamadı.`); return; }
   }
   await playItem(target);
-  watchPlayback(target, it.title);
+  watchPlayback(target, it.title, it.subtitle);
 });
+// Oynatılamayan kayıt yerine aynı şarkının çalınabilen sürümü (ad + sanatçıyla YouTube Music araması)
+const altTried = new Set();
+async function playAlternative(target, title, subtitle, seq) {
+  if (!title || seq !== watchSeq || altTried.has(target.videoId)) return false;
+  altTried.add(target.videoId);
+  const clean = (x) => String(x || '').toLocaleLowerCase('tr').replace(/\(.*?\)|\[.*?\]|official.*|video|lyrics?|klip|\|.*$/gi, '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const artist = String(subtitle || '').split('•').map(x => x.trim()).filter(x => x && !/^(Oynatıldı|Şarkı|Video|Single|Albüm|\d)/i.test(x))[0] || '';
+  const q = (String(title).replace(/\|.*$/, '').trim() + ' ' + artist).trim();
+  try {
+    const r = await withAnon(c => c.music.search(q, { type: 'song' }));
+    const cands = [];
+    for (const sec of r.contents || []) cands.push(...itemsOf(sec));
+    const want = clean(title).split(' ').slice(0, 3).join(' ');
+    const pick = cands.find(c => c.videoId && c.videoId !== target.videoId && clean(c.title).includes(want)) || cands.find(c => c.videoId && c.videoId !== target.videoId);
+    dlog('CAL-ALTERNATIF', { q, want, pick: pick && { videoId: pick.videoId, title: pick.title, subtitle: pick.subtitle } });
+    if (!pick || seq !== watchSeq) return false;
+    await playItem({ videoId: pick.videoId });
+    broadcast('ui:toast', `“${title}” bu kayıttan oynatılamadı; aynı şarkının çalınabilen sürümü açıldı.`);
+    return true;
+  } catch (e) { dlog('CAL-ALTERNATIF-HATA', String(e?.message || e)); return false; }
+}
 // Şarkı birkaç saniye içinde başlamazsa sebebini bul ve bildir
 let watchSeq = 0;
-function watchPlayback(target, title) {
+function watchPlayback(target, title, subtitle) {
   const seq = ++watchSeq;
   setTimeout(async () => {
     if (seq !== watchSeq) return;
@@ -698,7 +719,11 @@ function watchPlayback(target, title) {
     if (!info) return;
     const playing = info.vid && (!target.videoId || info.vid === target.videoId) && info.t > 0.2;
     if (playing) return;
-    if (info.err) broadcast('ui:toast', `“${title || 'Şarkı'}” çalınamadı: ${info.err.split('\n')[0]}`);
+    // YouTube Music hedefi oynatamayıp listede başka şarkıya geçtiyse: aynı şarkının çalınabilen sürümünü bul
+    if (target.videoId && info.vid && info.vid !== target.videoId && /[?&]v=/.test(info.url || '')) {
+      if (await playAlternative(target, title, subtitle, seq)) return;
+    }
+    if (info.err) { if (!(await playAlternative(target, title, subtitle, seq))) broadcast('ui:toast', `“${title || 'Şarkı'}” çalınamadı: ${info.err.split('\n')[0]}`); }
     else if (seq === watchSeq && target.videoId && info.vid !== target.videoId) {
       // sayfa hedefe gitmediyse doğrudan adrese git ve bir kez daha bak
       const q = new URLSearchParams(); q.set('v', target.videoId); if (target.playlistId) q.set('list', target.playlistId);
@@ -708,7 +733,10 @@ function watchPlayback(target, title) {
         if (seq !== watchSeq) return;
         const i2 = await ytmEval(`(() => { const api = ${PLAYER_JS}; let vid = null; try { vid = api.getVideoData().video_id } catch (e) {} const v = document.querySelector('video'); const e = document.querySelector('yt-playability-error-supported-renderers, ytmusic-player .error, .ytp-error'); return { vid, t: v ? v.currentTime : null, err: e ? (e.innerText || '').trim().slice(0, 300) : '' }; })()`);
         dlog('CAL-DURUM-2', i2);
-        if (!i2 || !(i2.t > 0.2)) broadcast('ui:toast', `“${title || 'Şarkı'}” çalınamadı${i2 && i2.err ? ': ' + i2.err.split('\n')[0] : '. YouTube Music bu içeriği şu an oynatmıyor olabilir.'}`);
+        if (!i2 || !(i2.t > 0.2) || (i2.vid && i2.vid !== target.videoId)) {
+          if (await playAlternative(target, title, subtitle, seq)) return;
+          broadcast('ui:toast', `“${title || 'Şarkı'}” çalınamadı${i2 && i2.err ? ': ' + i2.err.split('\n')[0] : '. YouTube Music bu içeriği şu an oynatmıyor olabilir.'}`);
+        }
       }, 7000);
     }
   }, 7000);
@@ -898,6 +926,7 @@ async function userClient() {
   return c;
 }
 async function videoIdOr(vid) { return vid || await currentVideoId(); }
+ipcMain.handle('diag:read', () => { try { const f = path.join(app.getPath('userData'), 'ritim62-tani.log'); const t = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; return t.split('\n').slice(-300).join('\n'); } catch (e) { return ''; } });
 ipcMain.handle('diag:open', () => { const f = path.join(app.getPath('userData'), 'ritim62-tani.log'); if (!fs.existsSync(f)) fs.writeFileSync(f, ''); shell.showItemInFolder(f); return f; });
 ipcMain.handle('pl:list', async (_e, vid) => {
   try {

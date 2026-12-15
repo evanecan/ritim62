@@ -418,7 +418,8 @@ async function renderSettings(v) {
       <div class="set-row"><div><div class="h">Spotify hesabı</div><div class="d">Spotify listelerin ve beğenilerin Ritim62’de</div></div><button class="btn-sp" id="goSp">Spotify’a git</button></div>
       <span class="label-red" style="margin-top:14px">GÜNCELLEMELER</span>
       <div class="set-row"><div><div class="h">Sürüm ${esc(s.version || '')}</div><div class="d" id="updMsg">Denetlenmedi</div><div class="upd-bar" id="updBar" hidden><i></i></div></div><button class="btn-ghost" id="updBtn">Güncellemeleri denetle</button></div>
-      <div class="set-row"><div><div class="h">Tanılama günlüğü</div><div class="d">Beğeni ve çalma listesi işlemlerinin ayrıntılı kaydı. Bir şey ters giderse bu dosyayı gönder.</div></div><button class="btn-ghost" id="diagBtn">Günlüğü aç</button></div>
+      <div class="set-row"><div><div class="h">Tanılama günlüğü</div><div class="d">Beğeni ve çalma listesi işlemlerinin ayrıntılı kaydı. Bir şey ters giderse bu dosyayı gönder.</div></div><div style="display:flex;gap:8px"><button class="btn-ghost" id="diagShow">Göster</button><button class="btn-ghost" id="diagBtn">Dosyayı aç</button></div></div>
+      <pre class="diag-view" id="diagView" hidden></pre>
       ${row('autoUpdate', 'Otomatik güncelle', 'Yeni sürümleri GitHub’dan kendiliğinden indirir, kurmadan önce sorar')}
       <span class="label-red" style="margin-top:14px">KLAVYE KISAYOLLARI</span>
       <div class="keys">
@@ -439,6 +440,7 @@ async function renderSettings(v) {
   $('#goSp')?.addEventListener('click', () => go('spotify'));
   $('#updBtn').onclick = () => { if (S.upd?.state === 'ready') R.update.install(); else { R.update.check(); drawUpd({ state: 'checking' }); } };
   $('#diagBtn').onclick = () => R.diagOpen?.();
+  $('#diagShow').onclick = async () => { const pre = $('#diagView'); if (!pre.hidden) { pre.hidden = true; return; } pre.textContent = (await R.diagRead?.()) || 'Günlük boş.'; pre.hidden = false; pre.scrollTop = pre.scrollHeight; };
   drawUpd(await R.update.get());
 }
 
@@ -604,7 +606,7 @@ R.onState(onState);
 R.onLevels?.((lv) => window.Viz?.feed(lv));
 R.onQueue?.((q) => { S.queue = q || []; drawQueue(); });
 let toastT = null;
-function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), Math.min(8000, 2600 + String(msg).length * 40)); }
 R.onToast?.((m) => toast(m));
 R.onAuth?.(() => { S.home = null; if (S.view === 'home') render(); loadLib(); loadAccount(true); });
 R.onReload?.(() => { S.home = null; render(); loadLib(); loadAccount(true); });

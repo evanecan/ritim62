@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('ritim', {
     onStatus: on('update:status')
   },
   diagOpen: () => ipcRenderer.invoke('diag:open'),
+  diagRead: () => ipcRenderer.invoke('diag:read'),
   pl: { list: (vid) => ipcRenderer.invoke('pl:list', vid), toggle: (a) => ipcRenderer.invoke('pl:toggle', a), create: (a) => ipcRenderer.invoke('pl:create', a), onChanged: (f) => ipcRenderer.on('ui:libChanged', () => f()) },
   sp: {
     status: () => ipcRenderer.invoke('sp:status'),
