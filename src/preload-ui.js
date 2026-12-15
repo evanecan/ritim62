@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('ritim', {
   logout: () => ipcRenderer.send('app:logout'),
   mini: () => ipcRenderer.send('win:mini'),
   showMain: () => ipcRenderer.send('win:main'),
+  showFull: () => ipcRenderer.send('win:full'),
   closeMini: () => ipcRenderer.send('win:closeMini'),
   onState: on('player:state'),
   onLevels: on('player:levels'),

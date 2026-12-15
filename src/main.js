@@ -1230,6 +1230,8 @@ ipcMain.on('app:logout', async () => {
 });
 ipcMain.on('win:mini', () => toggleMini());
 ipcMain.on('win:main', () => showMain());
+// Mini oynatıcıdan çift tıklama: ana pencereyi tam ekran aç
+ipcMain.on('win:full', () => { showMain(); if (win && !win.isDestroyed()) { win.setFullScreen(false); win.maximize(); } });
 ipcMain.on('win:closeMini', () => {
   if (mini && !mini.isDestroyed()) mini.close();
   // tepsi kapalıysa uygulamaya geri dönülebilsin diye ana pencereyi aç

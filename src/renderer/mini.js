@@ -6,6 +6,8 @@ $('#play').onclick = () => R.cmd('toggle');
 $('#next').onclick = () => R.cmd('next');
 $('#prev').onclick = () => R.cmd('prev');
 $('#expand').onclick = () => R.showMain();
+// MINI etiketine ya da kapağa çift tıklama: ana pencere tam ekran
+['#miniTag', '#art'].forEach(sel => $(sel)?.addEventListener('dblclick', () => R.showFull()));
 $('#close').onclick = () => R.closeMini();
 document.addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); R.cmd('toggle'); } });
 R.onState((st) => {

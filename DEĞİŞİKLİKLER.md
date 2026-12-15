@@ -1,5 +1,8 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.2.7 – 15 Aralık 2026
+- Mini oynatıcının sağ alt köşesinde "MINI" etiketi; etikete ya da kapağa çift tıklayınca ana pencere tam ekran (ekranı kaplayacak şekilde) açılır.
+
 ## 1.2.6 – 15 Aralık 2026
 - Güncellemeler indirildikten sonra kendiliğinden kurulur: müzik çalmıyorsa 10 sn uyarıyla hemen, çalıyorsa müzik 30 sn duraklatılınca ya da uygulama kapanırken. Ayarlar'daki düğme "Şimdi kur" oldu.
 

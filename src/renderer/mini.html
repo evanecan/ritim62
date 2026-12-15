@@ -32,6 +32,9 @@ button:hover{background:rgba(255,255,255,.08)}
 .seek:hover #sk::-webkit-slider-thumb,#sk:active::-webkit-slider-thumb,#sk:focus-visible::-webkit-slider-thumb{opacity:1}
 .seek:hover #sk{height:6px}
 .ctrl{display:flex;align-items:center;gap:4px}
+.mini-tag{position:fixed;right:10px;bottom:8px;-webkit-app-region:no-drag;font-size:10px;font-weight:700;letter-spacing:1.5px;color:#FF4E45;padding:3px 8px;border-radius:99px;border:1px solid rgba(255,78,69,.45);background:rgba(255,78,69,.12);cursor:pointer}
+.mini-tag:hover{background:rgba(255,78,69,.25);color:#fff}
+.art{-webkit-app-region:no-drag;cursor:pointer}
 </style>
 </head>
 <body>
@@ -54,6 +57,7 @@ button:hover{background:rgba(255,255,255,.08)}
     </div>
   </div>
 </div>
+<div class="mini-tag" id="miniTag" title="Çift tıkla: tam ekran aç">MINI</div>
 <script src="mini.js"></script>
 </body>
 </html>
