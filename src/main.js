@@ -529,9 +529,20 @@ ipcMain.handle('yt:library', async () => {
   const c = await refreshAuth();
   if (!ytLoggedIn) return { loggedIn: false, items: [] };
   try {
-    const lib = await c.music.getLibrary();
+    let lib = await c.music.getLibrary();
     const items = [];
     for (const sec of lib.contents || []) items.push(...itemsOf(sec));
+    // kitaplık sayfalar hâlinde gelir: hepsini al (en fazla 20 sayfa)
+    for (let n = 0; n < 20 && lib && lib.has_continuation; n++) {
+      try {
+        lib = await lib.getContinuation();
+        const before = items.length;
+        const secs = Array.isArray(lib.contents) ? lib.contents : (lib.contents ? [lib.contents] : []);
+        for (const sec of secs) items.push(...itemsOf(sec));
+        if (items.length === before) break;
+      } catch (e) { console.warn('Kitaplık devamı alınamadı', e?.message); break; }
+    }
+    dlog('KITAPLIK', { adet: items.length });
     return { loggedIn: true, items };
   } catch (e) {
     console.warn('Kitaplık alınamadı', e?.message);
