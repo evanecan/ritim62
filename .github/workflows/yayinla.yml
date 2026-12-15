@@ -31,9 +31,12 @@ jobs:
         run: |
           V=$(node -p "require('./package.json').version")
           echo "surum=$V" >> "$GITHUB_OUTPUT"
-          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json isDraft -q '.isDraft' 2>/dev/null | grep -q false; then
-            echo "v$V zaten yayınlanmış, atlanıyor."
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' 2>/dev/null | grep -qx latest.yml; then
+            echo "v$V eksiksiz yayınlanmış, atlanıyor."
             echo "atla=1" >> "$GITHUB_OUTPUT"
+          elif gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$V yarım kalmış; dosyalar yeniden yüklenecek."
+            gh release edit "v$V" --repo "$GITHUB_REPOSITORY" --draft=true
           fi
       - name: Sürüm etiketini oluştur
         if: steps.kontrol.outputs.atla != '1'
