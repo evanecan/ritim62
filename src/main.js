@@ -664,16 +664,55 @@ ipcMain.handle('sp:play', async (_e, { tracks, index }) => {
 // ---------------------------------------------------------------- arayüz komutları
 ipcMain.handle('player:play', async (_e, it) => {
   spQ.active = false; broadcast('sp:queue', { active: false });
-  if (it.type === 'album' && !it.playlistId && !it.videoId) {
+  dlog('CAL-ISTEK', { type: it.type, title: it.title, videoId: it.videoId, playlistId: it.playlistId, browseId: it.browseId, id: it.id });
+  let target = { videoId: it.videoId || null, playlistId: it.playlistId || null };
+  // yalnızca sayfa kimliği olan öğeler (albüm, single, sanatçı, bazı listeler): ilk şarkıyı bul
+  if (!target.videoId && !target.playlistId) {
     try {
-      const al = await withAnon(c => c.music.getAlbum(it.browseId || it.id));
-      const list = al.url ? new URL(al.url).searchParams.get('list') : null;
-      const first = itemsOf(al)[0];
-      return playItem({ videoId: first?.videoId, playlistId: list });
-    } catch (e) { console.error(e); return; }
+      const pg = await withUser(c => pageOf(c, it));
+      let first = (pg.tracks || []).find(t => t.videoId);
+      if (!first && pg.shelves) for (const sh of pg.shelves) { first = (sh.items || []).find(t => t.videoId && (t.type === 'song' || t.type === 'video')); if (first) break; }
+      target = { videoId: first?.videoId || null, playlistId: pg.playlistId || first?.playlistId || null };
+      dlog('CAL-COZUMLENDI', target);
+    } catch (e) { dlog('CAL-COZUMLENEMEDI', String(e?.message || e)); }
+    if (!target.videoId && !target.playlistId) { broadcast('ui:toast', `“${it.title || 'Bu öğe'}” çalınamadı: içinde çalınacak şarkı bulunamadı.`); return; }
   }
-  return playItem(it);
+  await playItem(target);
+  watchPlayback(target, it.title);
 });
+// Şarkı birkaç saniye içinde başlamazsa sebebini bul ve bildir
+let watchSeq = 0;
+function watchPlayback(target, title) {
+  const seq = ++watchSeq;
+  setTimeout(async () => {
+    if (seq !== watchSeq) return;
+    const info = await ytmEval(`(() => {
+      const api = ${PLAYER_JS};
+      let st = null, vid = null; try { st = api && api.getPlayerState && api.getPlayerState(); vid = api && api.getVideoData && api.getVideoData().video_id; } catch (e) {}
+      const errEl = document.querySelector('ytmusic-player .error, ytmusic-player #error, yt-playability-error-supported-renderers, ytmusic-player-error-renderer, .ytp-error');
+      const err = errEl ? (errEl.innerText || '').trim().slice(0, 300) : '';
+      const v = document.querySelector('video');
+      return { url: location.href, st, vid, err, t: v ? v.currentTime : null, paused: v ? v.paused : null, ready: v ? v.readyState : null };
+    })()`);
+    dlog('CAL-DURUM', { target, title, info });
+    if (!info) return;
+    const playing = info.vid && (!target.videoId || info.vid === target.videoId) && info.t > 0.2;
+    if (playing) return;
+    if (info.err) broadcast('ui:toast', `“${title || 'Şarkı'}” çalınamadı: ${info.err.split('\n')[0]}`);
+    else if (seq === watchSeq && target.videoId && info.vid !== target.videoId) {
+      // sayfa hedefe gitmediyse doğrudan adrese git ve bir kez daha bak
+      const q = new URLSearchParams(); q.set('v', target.videoId); if (target.playlistId) q.set('list', target.playlistId);
+      dlog('CAL-YENIDEN', q.toString());
+      ytm.webContents.loadURL(`${YTM_URL}watch?${q.toString()}`);
+      setTimeout(async () => {
+        if (seq !== watchSeq) return;
+        const i2 = await ytmEval(`(() => { const api = ${PLAYER_JS}; let vid = null; try { vid = api.getVideoData().video_id } catch (e) {} const v = document.querySelector('video'); const e = document.querySelector('yt-playability-error-supported-renderers, ytmusic-player .error, .ytp-error'); return { vid, t: v ? v.currentTime : null, err: e ? (e.innerText || '').trim().slice(0, 300) : '' }; })()`);
+        dlog('CAL-DURUM-2', i2);
+        if (!i2 || !(i2.t > 0.2)) broadcast('ui:toast', `“${title || 'Şarkı'}” çalınamadı${i2 && i2.err ? ': ' + i2.err.split('\n')[0] : '. YouTube Music bu içeriği şu an oynatmıyor olabilir.'}`);
+      }, 7000);
+    }
+  }, 7000);
+}
 // ---- YouTube Music sayfasının kendi oynatıcısına doğrudan komut (gizli düğmelere tıklamaktan daha güvenilir)
 function ytmEval(js) {
   if (!ytm || ytm.webContents.isDestroyed()) return Promise.resolve(null);

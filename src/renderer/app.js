@@ -89,7 +89,7 @@ async function renderHome(v) {
     <h1 class="greet">${greeting()}</h1>
     ${S.home.loggedIn ? '' : `<div class="notice" style="margin:10px 0">Kitaplığını, beğenilerini ve reklamsız dinlemeyi (YouTube Premium) görmek için <button class="btn-accent" id="homeLogin" style="margin-left:8px">Google ile giriş yap</button></div>`}
     ${S.flow.length ? `
-    <div class="sec-head"><h2 class="sec">${esc(flowShelf.title || 'Senin için')}</h2><span>Kapağa tıkla, ortadakine tıklayınca çalar</span></div>
+    <div class="sec-head"><h2 class="sec">${esc(flowShelf.title || 'Senin için')}</h2><span>Kapağa tıkla, çalsın · tekerlekle kaydır</span></div>
     <div class="flow" id="flow"></div>
     <div class="flow-meta"><div class="t" id="flowT"></div><div class="a" id="flowA"></div>
       <div style="display:flex;gap:10px;margin-top:8px"><button class="btn-accent" id="flowPlay">Çal</button><button class="btn-ghost" id="flowOpen">Aç</button></div></div>` : ''}
@@ -114,7 +114,8 @@ function drawFlow() {
   }).join('');
   $$('.cov', box).forEach(b => b.onclick = () => {
     const i = +b.dataset.i;
-    if (i === S.active) playItem(S.flow[i]); else { S.active = i; drawFlow(); }
+    if (i !== S.active) { S.active = i; drawFlow(); }
+    playItem(S.flow[i]);
   });
   const it = S.flow[a];
   $('#flowT').textContent = it?.title || ''; $('#flowA').textContent = it?.subtitle || '';

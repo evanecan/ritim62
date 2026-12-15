@@ -1,5 +1,10 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.8 – 15 Aralık 2026
+- Ana sayfadaki kapak akışında herhangi bir kapağa tıklamak onu ortaya getirip çalar.
+- Yalnızca sayfa kimliği olan öğeler (albüm/single/sanatçı) önce ilk şarkısı bulunarak çalınır.
+- Şarkı başlamazsa uygulama sebebini bildirir; adrese doğrudan gidip bir kez daha dener. Oynatma adımları tanılama günlüğüne yazılır.
+
 ## 1.1.7 – 15 Aralık 2026
 - Kitaplığım yeniden düzenlendi: üstte Beğenilen Şarkılar ve otomatik listeler, altında Çalma listeleri / Sanatçılar / Albümler / Kanallar bölümleri; filtre düğmeleri ve "Kitaplıkta ara".
 - Sanatçı ve kanal kartlarının küçülüp üst üste binmesi düzeltildi (ana sayfadaki sanatçı rafları dahil).
