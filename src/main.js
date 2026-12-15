@@ -893,7 +893,7 @@ async function toggleLike() {
       likedOverride.set(title, want);
       broadcast('player:state', { ...lastState, liked: want });
       syncLikeButton(want);
-      { const set = plAdded.get(vid) || new Set(); if (want) set.add('LM'); else set.delete('LM'); plAdded.set(vid, set); }
+      plMark(vid, 'LM', want);
       return { ok: true, liked: want };
     }
     // 2) yedek: uygulamanın istemcisi
@@ -929,7 +929,17 @@ async function userClient() {
 async function videoIdOr(vid) { return vid || await currentVideoId(); }
 ipcMain.handle('diag:read', () => { try { const f = path.join(app.getPath('userData'), 'ritim62-tani.log'); const t = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; return t.split('\n').slice(-300).join('\n'); } catch (e) { return ''; } });
 ipcMain.handle('diag:open', () => { const f = path.join(app.getPath('userData'), 'ritim62-tani.log'); if (!fs.existsSync(f)) fs.writeFileSync(f, ''); shell.showItemInFolder(f); return f; });
-const plAdded = new Map();   // videoId → bu oturumda eklendiği listeler (sunucu üyeliği geç bildirebiliyor)
+// videoId → Ritim62'den eklendiği listeler (YouTube bu pencerede üyelik bilgisi göndermiyor), diske kaydedilir
+const plFile = () => path.join(app.getPath('userData'), 'liste-uyelik.json');
+const plAdded = new Map();
+let plLoaded = false;
+function plLoad() { if (plLoaded) return; plLoaded = true; try { const o = JSON.parse(fs.readFileSync(plFile(), 'utf8')); for (const k in o) plAdded.set(k, new Set(o[k])); } catch (e) {} }
+function plMark(videoId, playlistId, on) {
+  plLoad();
+  const set = plAdded.get(videoId) || new Set(); if (on) set.add(playlistId); else set.delete(playlistId);
+  if (set.size) plAdded.set(videoId, set); else plAdded.delete(videoId);
+  try { const o = {}; for (const [k, v] of plAdded) o[k] = [...v]; fs.writeFileSync(plFile(), JSON.stringify(o)); } catch (e) {}
+}
 ipcMain.handle('pl:list', async (_e, vid) => {
   try {
     const v = await videoIdOr(vid);
@@ -950,7 +960,7 @@ ipcMain.handle('pl:list', async (_e, vid) => {
         const addEp = ep(p.addToPlaylistServiceEndpoint) || ep(p.addToPlaylistCommand) || ep(p.addToPlaylistEndpoint);
         const remEp = ep(p.removeFromPlaylistServiceEndpoint) || ep(p.removeFromPlaylistCommand) || ep(p.removeFromPlaylistEndpoint);
         const liked = p.addToPlaylistServiceEndpoint?.likeEndpoint?.status || p.likeEndpoint?.status;
-        const has = p.containsSelectedVideos === 'ALL' || p.containsSelectedVideos === 'SOME' || (p.playlistId === 'LM' && liked === 'LIKE') || (plAdded.get(v) || new Set()).has(p.playlistId);
+        const has = p.containsSelectedVideos === 'ALL' || p.containsSelectedVideos === 'SOME' || (p.playlistId === 'LM' && liked === 'LIKE') || (plLoad(), (plAdded.get(v) || new Set()).has(p.playlistId));
         dlog('LISTE-UYELIK', { id: p.playlistId, contains: p.containsSelectedVideos, liked, keys: Object.keys(p).join(',') });
         out.push({ id: p.playlistId, title: plText(p.title), has, thumb: plThumb(p.thumbnail), addEp, remEp });
         return;
@@ -998,7 +1008,7 @@ ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp,
     // 1) YouTube Music'in pencerede kullandığı hazır komut, 2) sade istek, 3) tekrarları atla seçeneğiyle
     if (bare === 'LM') {
       const r = await ytmApi(add ? 'like/like' : 'like/removelike', { target: { videoId } });
-      if (r.ok) { const set = plAdded.get(videoId) || new Set(); if (add) set.add('LM'); else set.delete('LM'); plAdded.set(videoId, set); return { ok: true }; }
+      if (r.ok) { plMark(videoId, 'LM', add); return { ok: true }; }
     }
     const tries = [];
     const ready = add ? addEp : remEp;
@@ -1010,8 +1020,9 @@ ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp,
       const r = await ytmApi('browse/edit_playlist', body);
       if (r.error === 'NOTLOGGED') throw new Error('NOAUTH');
       if (r.ok && (!r.data?.status || r.data.status === 'STATUS_SUCCEEDED')) {
-        const set = plAdded.get(videoId) || new Set(); if (add) set.add(playlistId); else set.delete(playlistId); plAdded.set(videoId, set);
-        return { ok: true };
+        const dup = add && /dedupe|duplicate|zaten|already/i.test(JSON.stringify(r.data || {}).replace(/"dedupeOption":"[A-Z_]+"/g, ''));
+        plMark(videoId, playlistId, add);
+        return { ok: true, already: dup };
       }
       last = r.ok ? r.data?.status : 'HTTP ' + (r.status || '?') + (r.error ? ' ' + r.error : '');
       console.warn('Liste düzenleme denemesi başarısız', JSON.stringify(body).slice(0, 300), last);

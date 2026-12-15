@@ -341,3 +341,10 @@ input[type=range].vol{width:96px}
 .sr-top .trk{grid-template-columns:28px 44px minmax(0,3fr) minmax(0,2fr) 56px 32px}
 @media (max-width:1100px){.sr-top{grid-template-columns:1fr}}
 .diag-view{max-height:340px;overflow:auto;margin:6px 0 0;padding:12px;border-radius:12px;background:rgba(0,0,0,.45);border:1px solid var(--line);font:11px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;user-select:text;color:#cfd2dc}
+.pl-row{cursor:default}
+.pl-acts{display:flex;gap:6px;align-items:center}
+.pl-row button.ck{border:0;cursor:pointer;color:var(--muted)}
+.pl-row button.ck:hover{background:var(--accent,#E5322D);color:#fff}
+.pl-row .rm{border:0;cursor:pointer;font-size:12px;color:var(--dim);padding:5px 10px;border-radius:99px;background:transparent;opacity:0;transition:opacity .15s}
+.pl-row:hover .rm,.pl-row.on .rm{opacity:1}
+.pl-row .rm:hover{background:rgba(255,255,255,.1);color:#fff}

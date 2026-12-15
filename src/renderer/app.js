@@ -839,14 +839,15 @@ async function openAddToPlaylist(it) {
 }
 function drawPl(pls) {
   const list = $('#plList');
-  list.innerHTML = pls.length ? pls.map((p, i) => `<button class="pl-row ${p.has ? 'on' : ''}" data-i="${i}" aria-pressed="${p.has}">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<span class="ph"></span>'}<span class="n">${esc(p.title)}</span><span class="ck">${p.has ? '✓ Listede' : '＋ Ekle'}</span></button>`).join('')
+  list.innerHTML = pls.length ? pls.map((p, i) => `<div class="pl-row ${p.has ? 'on' : ''}">${p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<span class="ph"></span>'}<span class="n">${esc(p.title)}</span>
+      <span class="pl-acts">${p.has ? '<span class="ck">✓ Listede</span>' : `<button class="ck" data-i="${i}" data-act="add">＋ Ekle</button>`}<button class="rm" data-i="${i}" data-act="rm" title="Bu listeden çıkar">− Çıkar</button></span></div>`).join('')
     : '<div class="notice">Henüz çalma listen yok. Aşağıdan yeni bir tane oluştur.</div>';
-  $$('.pl-row', list).forEach(b => b.onclick = async () => {
-    const p = pls[+b.dataset.i]; const add = !p.has;
+  $$('[data-act]', list).forEach(b => b.onclick = async () => {
+    const p = pls[+b.dataset.i]; const add = b.dataset.act === 'add';
     b.disabled = true;
     const r = await R.pl.toggle({ playlistId: p.id, videoId: PL.videoId, add, addEp: p.addEp || null, remEp: p.remEp || null, title: p.title });
     b.disabled = false;
-    if (r.ok) { p.has = add; drawPl(pls); toast(add ? `“${p.title}” listesine eklendi` : `“${p.title}” listesinden çıkarıldı`); }
+    if (r.ok) { p.has = add; drawPl(pls); toast(add ? (r.already ? `Bu şarkı zaten “${p.title}” listesinde` : `“${p.title}” listesine eklendi`) : `“${p.title}” listesinden çıkarıldı`); }
     else toast(r.message);
   });
 }

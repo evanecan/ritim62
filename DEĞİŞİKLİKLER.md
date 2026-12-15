@@ -1,5 +1,8 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.2.2 – 15 Aralık 2026
+- "Çalma listesine ekle" penceresinde her listede Ekle ve Çıkar; Ritim62'den eklenenler yeniden başlatmadan sonra da "Listede" görünür. Şarkı zaten listedeyse bildirilir.
+
 ## 1.2.1 – 15 Aralık 2026
 - "Çalma listesine ekle" penceresi şarkının hangi listelerde olduğunu doğru gösterir (Beğenilenler dahil); işaretliye tıklamak listeden çıkarır.
 - Kitaplıkta beğenilenler listesi hesabındaki adıyla (ör. "Beğendiğim müzikler") tek kez görünür.
