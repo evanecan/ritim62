@@ -855,7 +855,13 @@ ipcMain.handle('pl:list', async (_e, vid) => {
     (function w(o) {
       if (!o || typeof o !== 'object') return;
       const p = o.playlistAddToOptionRenderer;
-      if (p && p.playlistId) { out.push({ id: p.playlistId, title: plText(p.title), has: p.containsSelectedVideos === 'ALL', thumb: plThumb(p.thumbnail) }); return; }
+      if (p && p.playlistId) {
+        const ep = (x) => x?.playlistEditEndpoint || x?.addToPlaylistServiceEndpoint?.playlistEditEndpoint || null;
+        const addEp = ep(p.addToPlaylistServiceEndpoint) || ep(p.addToPlaylistCommand) || ep(p.addToPlaylistEndpoint);
+        const remEp = ep(p.removeFromPlaylistServiceEndpoint) || ep(p.removeFromPlaylistCommand) || ep(p.removeFromPlaylistEndpoint);
+        out.push({ id: p.playlistId, title: plText(p.title), has: p.containsSelectedVideos === 'ALL', thumb: plThumb(p.thumbnail), addEp, remEp });
+        return;
+      }
       for (const k in o) w(o[k]);
     })(r.data);
     return { ok: true, videoId: v, playlists: out };
@@ -865,14 +871,25 @@ ipcMain.handle('pl:list', async (_e, vid) => {
     return { ok: false, message: authMode === 'cookie' ? 'Çalma listelerin şu an alınamadı, birazdan tekrar dene.' : 'Cihaz koduyla girişte Google çalma listelerine erişim vermiyor. Ayarlar’dan tarayıcı oturumuyla bağlan.' };
   }
 });
-ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add }) => {
+ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp }) => {
   try {
-    const action = add ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId, dedupeOption: 'DEDUPE_OPTION_SKIP' } : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
-    const r = await ytmApi('browse/edit_playlist', { playlistId, actions: [action] });
-    if (r.error === 'NOTLOGGED') throw new Error('NOAUTH');
-    if (!r.ok) throw new Error('HTTP ' + (r.status || '?') + (r.error ? ' ' + r.error : ''));
-    if (r.data?.status && r.data.status !== 'STATUS_SUCCEEDED') throw new Error(r.data.status);
-    return { ok: true };
+    const bare = String(playlistId || '').replace(/^VL/, '');
+    const act = add ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId } : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
+    // 1) YouTube Music'in pencerede kullandığı hazır komut, 2) sade istek, 3) tekrarları atla seçeneğiyle
+    const tries = [];
+    const ready = add ? addEp : remEp;
+    if (ready && ready.playlistId) tries.push(ready);
+    tries.push({ playlistId: bare, actions: [act] });
+    if (add) tries.push({ playlistId: bare, actions: [{ ...act, dedupeOption: 'DEDUPE_OPTION_SKIP' }] });
+    let last = null;
+    for (const body of tries) {
+      const r = await ytmApi('browse/edit_playlist', body);
+      if (r.error === 'NOTLOGGED') throw new Error('NOAUTH');
+      if (r.ok && (!r.data?.status || r.data.status === 'STATUS_SUCCEEDED')) return { ok: true };
+      last = r.ok ? r.data?.status : 'HTTP ' + (r.status || '?') + (r.error ? ' ' + r.error : '');
+      console.warn('Liste düzenleme denemesi başarısız', JSON.stringify(body).slice(0, 300), last);
+    }
+    throw new Error(last || 'bilinmeyen');
   } catch (e) { console.warn('Liste düzenlenemedi', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : `Liste güncellenemedi (${String(e.message).slice(0, 80)}). Birazdan tekrar dene.` }; }
 });
 ipcMain.handle('pl:create', async (_e, { title, videoId, privacy }) => {

@@ -1,5 +1,8 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.5 – 15 Aralık 2026
+- Listeye eklerken alınan "HTTP 400 invalid argument" hatası giderildi: YouTube Music'in kendi ekle/çıkar komutu birebir kullanılıyor, olmazsa iki yedek biçim deneniyor.
+
 ## 1.1.4 – 15 Aralık 2026
 - Beğenme ve çalma listesine ekleme/oluşturma artık YouTube Music sayfasının kendi oturumuyla yapılıyor (doğru hesap ve marka hesabı/kanal). Beğeniler "Beğenilenler"e, eklemeler listelere düzgün kaydedilir.
 - Hata olursa mesajda sebep kodu gösterilir.

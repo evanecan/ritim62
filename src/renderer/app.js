@@ -742,7 +742,7 @@ function drawPl(pls) {
   $$('.pl-row', list).forEach(b => b.onclick = async () => {
     const p = pls[+b.dataset.i]; const add = !p.has;
     b.disabled = true;
-    const r = await R.pl.toggle({ playlistId: p.id, videoId: PL.videoId, add });
+    const r = await R.pl.toggle({ playlistId: p.id, videoId: PL.videoId, add, addEp: p.addEp || null, remEp: p.remEp || null });
     b.disabled = false;
     if (r.ok) { p.has = add; drawPl(pls); toast(add ? `“${p.title}” listesine eklendi` : `“${p.title}” listesinden çıkarıldı`); }
     else toast(r.message);
