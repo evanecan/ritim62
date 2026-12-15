@@ -22,7 +22,7 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Sürüm zaten yayınlanmış mı?
         id: kontrol
         shell: bash
@@ -35,7 +35,18 @@ jobs:
             echo "v$V zaten yayınlanmış, atlanıyor."
             echo "atla=1" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-node@v4
+      - name: Sürüm etiketini oluştur
+        if: steps.kontrol.outputs.atla != '1'
+        shell: bash
+        run: |
+          V=${{ steps.kontrol.outputs.surum }}
+          if ! git ls-remote --exit-code --tags origin "refs/tags/v$V" >/dev/null; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "v$V" -m "Ritim62 $V"
+            git push origin "v$V"
+          fi
+      - uses: actions/setup-node@v5
         if: steps.kontrol.outputs.atla != '1'
         with:
           node-version: 22
