@@ -23,6 +23,29 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Aynı etiketli yinelenen yayınları temizle
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > rel.json
+          node -e '
+            const r = require("./rel.json"); const by = {};
+            for (const x of r) (by[x.tag_name] = by[x.tag_name] || []).push(x);
+            const del = [];
+            for (const t in by) {
+              const g = by[t]; if (g.length < 2) continue;
+              g.sort((a, b) => (b.assets.some(z => z.name === "latest.yml") - a.assets.some(z => z.name === "latest.yml")) || (b.assets.length - a.assets.length));
+              const keep = g[0];
+              for (const x of g.slice(1)) del.push({ id: x.id, keep: keep.id, assets: x.assets.map(z => z.id + " " + z.name) });
+            }
+            require("fs").writeFileSync("del.json", JSON.stringify(del));
+            console.log(JSON.stringify(del));'
+          node -e 'for (const d of require("./del.json")) console.log(d.id)' | while read id; do
+            echo "Yinelenen yayın siliniyor: $id"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          rm -f rel.json del.json
       - name: Sürüm zaten yayınlanmış mı?
         id: kontrol
         shell: bash
@@ -49,6 +72,14 @@ jobs:
             git tag -a "v$V" -m "Ritim62 $V"
             git push origin "v$V"
           fi
+      - name: Taslak yayın kaydını aç
+        if: steps.kontrol.outputs.atla != '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=${{ steps.kontrol.outputs.surum }}
+          gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "v$V" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Ritim62 $V" --notes "Ritim62 $V — değişiklikler için DEĞİŞİKLİKLER.md"
       - uses: actions/setup-node@v5
         if: steps.kontrol.outputs.atla != '1'
         with:
