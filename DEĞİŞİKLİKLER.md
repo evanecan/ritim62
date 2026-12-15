@@ -1,5 +1,9 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.4 – 15 Aralık 2026
+- Beğenme ve çalma listesine ekleme/oluşturma artık YouTube Music sayfasının kendi oturumuyla yapılıyor (doğru hesap ve marka hesabı/kanal). Beğeniler "Beğenilenler"e, eklemeler listelere düzgün kaydedilir.
+- Hata olursa mesajda sebep kodu gösterilir.
+
 ## 1.1.3 – 14 Aralık 2026
 - Çalma listesine ekleme: şarkı satırındaki ＋ düğmesi, şarkıya sağ tık veya alt çubuktaki "Çalma listesine ekle" düğmesiyle şarkıyı istediğin YouTube Music listesine ekle/çıkar.
 - Pencereden yeni çalma listesi oluşturup şarkıyı içine ekleme (Gizli / Liste dışı / Herkese açık).

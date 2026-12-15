@@ -679,6 +679,36 @@ function ytmEval(js) {
   if (!ytm || ytm.webContents.isDestroyed()) return Promise.resolve(null);
   return ytm.webContents.executeJavaScript(js, true).catch(() => null);
 }
+// YouTube Music sayfasının kendi oturumuyla (hesap/kanal seçimi dahil) istek gönderir — sayfanın yaptığının aynısı
+async function ytmApi(endpoint, body) {
+  const js = `(async () => {
+    try {
+      const cfg = (k) => (window.ytcfg && ytcfg.get) ? ytcfg.get(k) : undefined;
+      const ctx = cfg('INNERTUBE_CONTEXT'), key = cfg('INNERTUBE_API_KEY');
+      if (!ctx) return { ok: false, status: 0, error: 'NOCFG' };
+      if (!cfg('LOGGED_IN')) return { ok: false, status: 0, error: 'NOTLOGGED' };
+      const m = document.cookie.match(/(?:^|; )(?:__Secure-3PAPISID|SAPISID)=([^;]+)/);
+      const headers = { 'Content-Type': 'application/json', 'X-Origin': location.origin, 'X-Goog-AuthUser': String(cfg('SESSION_INDEX') || 0),
+        'X-Youtube-Client-Name': String(cfg('INNERTUBE_CONTEXT_CLIENT_NAME') || 67), 'X-Youtube-Client-Version': String(cfg('INNERTUBE_CLIENT_VERSION') || '') };
+      if (cfg('DELEGATED_SESSION_ID')) headers['X-Goog-PageId'] = cfg('DELEGATED_SESSION_ID');
+      if (cfg('VISITOR_DATA')) headers['X-Goog-Visitor-Id'] = cfg('VISITOR_DATA');
+      if (m) {
+        const ts = Math.floor(Date.now() / 1000);
+        const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(ts + ' ' + m[1] + ' ' + location.origin));
+        const h = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+        headers['Authorization'] = 'SAPISIDHASH ' + ts + '_' + h;
+      }
+      const r = await fetch('/youtubei/v1/' + ${JSON.stringify(endpoint)} + '?prettyPrint=false' + (key ? '&key=' + key : ''), {
+        method: 'POST', credentials: 'include', headers, body: JSON.stringify({ context: ctx, ...${JSON.stringify(body)} }) });
+      const txt = await r.text(); let data = null; try { data = JSON.parse(txt); } catch (e) {}
+      return { ok: r.ok, status: r.status, data, error: r.ok ? null : (data?.error?.message || txt.slice(0, 200)) };
+    } catch (e) { return { ok: false, status: 0, error: String(e && e.message || e) } }
+  })()`;
+  const res = await ytmEval(js);
+  if (!res) return { ok: false, status: 0, error: 'NOPAGE' };
+  if (!res.ok) console.warn('YTM isteği başarısız', endpoint, res.status, res.error);
+  return res;
+}
 const PLAYER_JS = `(() => {
   const bar = document.querySelector('ytmusic-player-bar');
   const api = (bar && bar.playerApi) || document.querySelector('ytmusic-player')?.playerApi || document.getElementById('movie_player');
@@ -760,15 +790,28 @@ async function currentVideoId() {
     try { return new URL(location.href).searchParams.get('v'); } catch (e) { return null; }
   })()`);
 }
+// sayfadaki beğen düğmesinin görünümünü de güncelle (sayfa kendi kendine yenilemiyor)
+function syncLikeButton(want) {
+  ytmEval(`(() => { const h = document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer'); if (h) h.setAttribute('like-status', ${want ? "'LIKE'" : "'INDIFFERENT'"}); })()`);
+}
 async function toggleLike() {
   const title = lastState?.title || '';
   if (!title) return { ok: false, message: 'Şu an çalan bir şarkı yok.' };
   const now = likedOverride.has(title) ? likedOverride.get(title) : !!lastState.liked;
   const want = !now;
+  const vid = await currentVideoId();
   const c = await refreshAuth();
-  if (ytLoggedIn && c) {
-    const vid = await currentVideoId();
-    if (vid) {
+  if (vid) {
+    // 1) sayfanın kendi oturumu (doğru hesap/kanal)
+    const r = await ytmApi(want ? 'like/like' : 'like/removelike', { target: { videoId: vid } });
+    if (r.ok) {
+      likedOverride.set(title, want);
+      broadcast('player:state', { ...lastState, liked: want });
+      syncLikeButton(want);
+      return { ok: true, liked: want };
+    }
+    // 2) yedek: uygulamanın istemcisi
+    if (ytLoggedIn && c && r.error === 'NOCFG') {
       try {
         if (want) await c.interact.like(vid); else await c.interact.removeRating(vid);
         likedOverride.set(title, want);
@@ -776,6 +819,7 @@ async function toggleLike() {
         return { ok: true, liked: want };
       } catch (e) { console.warn('Hesapla beğenilemedi, düğme deneniyor', e?.message); }
     }
+    if (r.error === 'NOTLOGGED') return { ok: false, message: 'YouTube Music sayfasında oturum açık görünmüyor. Ayarlar’dan hesabını yeniden bağla.' };
   }
   const r = await ytmEval(`(() => {
     const host = document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer') || document.querySelector('ytmusic-like-button-renderer');
@@ -799,10 +843,14 @@ async function userClient() {
 async function videoIdOr(vid) { return vid || await currentVideoId(); }
 ipcMain.handle('pl:list', async (_e, vid) => {
   try {
-    const c = await userClient();
     const v = await videoIdOr(vid);
     if (!v) return { ok: false, message: 'Şu an çalan bir şarkı yok.' };
-    const r = await c.actions.execute('/playlist/get_add_to_playlist', { videoIds: [v], client: 'YTMUSIC' });
+    let r = await ytmApi('playlist/get_add_to_playlist', { videoIds: [v] });
+    if (!r.ok) {
+      if (r.error === 'NOTLOGGED') throw new Error('NOAUTH');
+      const c = await userClient();
+      r = await c.actions.execute('/playlist/get_add_to_playlist', { videoIds: [v], client: 'YTMUSIC' });
+    }
     const out = [];
     (function w(o) {
       if (!o || typeof o !== 'object') return;
@@ -819,20 +867,21 @@ ipcMain.handle('pl:list', async (_e, vid) => {
 });
 ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add }) => {
   try {
-    const c = await userClient();
     const action = add ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId, dedupeOption: 'DEDUPE_OPTION_SKIP' } : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
-    const r = await c.actions.execute('/browse/edit_playlist', { playlistId, actions: [action], client: 'YTMUSIC' });
+    const r = await ytmApi('browse/edit_playlist', { playlistId, actions: [action] });
+    if (r.error === 'NOTLOGGED') throw new Error('NOAUTH');
+    if (!r.ok) throw new Error('HTTP ' + (r.status || '?') + (r.error ? ' ' + r.error : ''));
     if (r.data?.status && r.data.status !== 'STATUS_SUCCEEDED') throw new Error(r.data.status);
     return { ok: true };
-  } catch (e) { console.warn('Liste düzenlenemedi', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : 'Liste güncellenemedi, birazdan tekrar dene.' }; }
+  } catch (e) { console.warn('Liste düzenlenemedi', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : `Liste güncellenemedi (${String(e.message).slice(0, 80)}). Birazdan tekrar dene.` }; }
 });
 ipcMain.handle('pl:create', async (_e, { title, videoId, privacy }) => {
   try {
-    const c = await userClient();
     title = String(title || '').trim().slice(0, 150);
     if (!title) return { ok: false, message: 'Listeye bir ad ver.' };
-    const r = await c.actions.execute('/playlist/create', { title, videoIds: videoId ? [videoId] : [], privacyStatus: privacy || 'PRIVATE', client: 'YTMUSIC' });
-    if (!r.data?.playlistId) throw new Error('no id');
+    const r = await ytmApi('playlist/create', { title, videoIds: videoId ? [videoId] : [], privacyStatus: privacy || 'PRIVATE' });
+    if (r.error === 'NOTLOGGED') throw new Error('NOAUTH');
+    if (!r.data?.playlistId) throw new Error('HTTP ' + (r.status || '?') + (r.error ? ' ' + r.error : ''));
     broadcast('ui:libChanged', {});
     return { ok: true, id: r.data.playlistId };
   } catch (e) { console.warn('Liste oluşturulamadı', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : 'Liste oluşturulamadı, birazdan tekrar dene.' }; }
