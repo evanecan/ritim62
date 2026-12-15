@@ -679,6 +679,15 @@ function ytmEval(js) {
   if (!ytm || ytm.webContents.isDestroyed()) return Promise.resolve(null);
   return ytm.webContents.executeJavaScript(js, true).catch(() => null);
 }
+// ---- tanılama günlüğü: userData\ritim62-tani.log (taşınabilir sürümde exe'nin yanına da)
+function dlog(...a) {
+  try {
+    const line = new Date().toISOString() + ' ' + a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ').slice(0, 6000) + '\n';
+    const files = [path.join(app.getPath('userData'), 'ritim62-tani.log')];
+    if (process.env.PORTABLE_EXECUTABLE_DIR) files.push(path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'ritim62-tani.log'));
+    for (const f of files) { try { if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.writeFileSync(f, ''); fs.appendFileSync(f, line); } catch (e) {} }
+  } catch (e) {}
+}
 // YouTube Music sayfasının kendi oturumuyla (hesap/kanal seçimi dahil) istek gönderir — sayfanın yaptığının aynısı
 async function ytmApi(endpoint, body) {
   const js = `(async () => {
@@ -701,11 +710,19 @@ async function ytmApi(endpoint, body) {
       const r = await fetch('/youtubei/v1/' + ${JSON.stringify(endpoint)} + '?prettyPrint=false' + (key ? '&key=' + key : ''), {
         method: 'POST', credentials: 'include', headers, body: JSON.stringify({ context: ctx, ...${JSON.stringify(body)} }) });
       const txt = await r.text(); let data = null; try { data = JSON.parse(txt); } catch (e) {}
-      return { ok: r.ok, status: r.status, data, error: r.ok ? null : (data?.error?.message || txt.slice(0, 200)) };
+      let err = null;
+      if (!r.ok) {
+        const e = data && data.error || {};
+        const fv = [];
+        (e.details || []).forEach(d => (d.fieldViolations || []).forEach(v => fv.push((v.field || '') + ': ' + (v.description || ''))));
+        err = (e.message || txt.slice(0, 200)) + (fv.length ? ' [' + fv.join('; ') + ']' : '');
+      }
+      return { ok: r.ok, status: r.status, data, error: err, raw: r.ok ? null : txt.slice(0, 3000) };
     } catch (e) { return { ok: false, status: 0, error: String(e && e.message || e) } }
   })()`;
   const res = await ytmEval(js);
   if (!res) return { ok: false, status: 0, error: 'NOPAGE' };
+  dlog('YTM', endpoint, res.ok ? 'OK ' + res.status : 'HATA ' + res.status, JSON.stringify(body).slice(0, 1500), res.ok ? JSON.stringify(res.data || {}).slice(0, 800) : (res.raw || res.error));
   if (!res.ok) console.warn('YTM isteği başarısız', endpoint, res.status, res.error);
   return res;
 }
@@ -804,6 +821,7 @@ async function toggleLike() {
   if (vid) {
     // 1) sayfanın kendi oturumu (doğru hesap/kanal)
     const r = await ytmApi(want ? 'like/like' : 'like/removelike', { target: { videoId: vid } });
+    dlog('BEGEN', { vid, want, ok: r.ok, status: r.status });
     if (r.ok) {
       likedOverride.set(title, want);
       broadcast('player:state', { ...lastState, liked: want });
@@ -841,6 +859,7 @@ async function userClient() {
   return c;
 }
 async function videoIdOr(vid) { return vid || await currentVideoId(); }
+ipcMain.handle('diag:open', () => { const f = path.join(app.getPath('userData'), 'ritim62-tani.log'); if (!fs.existsSync(f)) fs.writeFileSync(f, ''); shell.showItemInFolder(f); return f; });
 ipcMain.handle('pl:list', async (_e, vid) => {
   try {
     const v = await videoIdOr(vid);
@@ -856,6 +875,7 @@ ipcMain.handle('pl:list', async (_e, vid) => {
       if (!o || typeof o !== 'object') return;
       const p = o.playlistAddToOptionRenderer;
       if (p && p.playlistId) {
+        if (!out.length) dlog('LISTE-SECENEGI', JSON.stringify(p).slice(0, 3000));
         const ep = (x) => x?.playlistEditEndpoint || x?.addToPlaylistServiceEndpoint?.playlistEditEndpoint || null;
         const addEp = ep(p.addToPlaylistServiceEndpoint) || ep(p.addToPlaylistCommand) || ep(p.addToPlaylistEndpoint);
         const remEp = ep(p.removeFromPlaylistServiceEndpoint) || ep(p.removeFromPlaylistCommand) || ep(p.removeFromPlaylistEndpoint);
@@ -871,7 +891,34 @@ ipcMain.handle('pl:list', async (_e, vid) => {
     return { ok: false, message: authMode === 'cookie' ? 'Çalma listelerin şu an alınamadı, birazdan tekrar dene.' : 'Cihaz koduyla girişte Google çalma listelerine erişim vermiyor. Ayarlar’dan tarayıcı oturumuyla bağlan.' };
   }
 });
-ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp }) => {
+// Yedek: YouTube Music sayfasının kendi "Çalma listesine kaydet" menüsünü kullanır (yalnızca çalan şarkı)
+async function uiSaveToPlaylist(title) {
+  const js = `(async () => {
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const wait = async (fn, ms = 4000) => { const t = Date.now(); while (Date.now() - t < ms) { const v = fn(); if (v) return v; await sleep(120); } return null; };
+    const want = ${JSON.stringify(String(title || ''))}.trim().toLocaleLowerCase('tr');
+    const bar = document.querySelector('ytmusic-player-bar');
+    const menuBtn = bar && (bar.querySelector('.middle-controls-buttons ytmusic-menu-renderer #button, ytmusic-menu-renderer yt-button-shape button, ytmusic-menu-renderer #button'));
+    if (!menuBtn) return 'menü-yok';
+    menuBtn.click();
+    const item = await wait(() => [...document.querySelectorAll('ytmusic-menu-popup-renderer ytmusic-menu-navigation-item-renderer, tp-yt-iron-dropdown ytmusic-menu-navigation-item-renderer')]
+      .find(el => { const d = el.data || el.__data?.data; return d && d.navigationEndpoint && d.navigationEndpoint.addToPlaylistEndpoint; }));
+    if (!item) { document.body.click(); return 'kaydet-yok'; }
+    (item.querySelector('a, tp-yt-paper-item, #navigation-endpoint') || item).click();
+    const opts = await wait(() => { const o = [...document.querySelectorAll('ytmusic-playlist-add-to-option-renderer')]; return o.length ? o : null; }, 6000);
+    if (!opts) return 'pencere-yok';
+    const pick = opts.find(o => (o.innerText || '').trim().split('\\n')[0].trim().toLocaleLowerCase('tr') === want);
+    if (!pick) { document.querySelector('ytmusic-add-to-playlist-renderer #close-icon, ytmusic-add-to-playlist-renderer yt-icon-button')?.click(); return 'liste-bulunamadı'; }
+    (pick.querySelector('button, tp-yt-paper-item, #button') || pick).click();
+    await sleep(900);
+    return 'tamam';
+  })()`;
+  const r = await ytmEval(js);
+  dlog('UI-KAYDET', title, r);
+  return r === 'tamam';
+}
+ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp, title }) => {
+  dlog('LISTE-DUZENLE', { playlistId, videoId, add, hasReady: !!(add ? addEp : remEp) });
   try {
     const bare = String(playlistId || '').replace(/^VL/, '');
     const act = add ? { action: 'ACTION_ADD_VIDEO', addedVideoId: videoId } : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
@@ -889,8 +936,13 @@ ipcMain.handle('pl:toggle', async (_e, { playlistId, videoId, add, addEp, remEp 
       last = r.ok ? r.data?.status : 'HTTP ' + (r.status || '?') + (r.error ? ' ' + r.error : '');
       console.warn('Liste düzenleme denemesi başarısız', JSON.stringify(body).slice(0, 300), last);
     }
+    // istekler reddedildiyse ve şarkı şu an çalıyorsa sayfanın kendi menüsünü kullan
+    if (add) {
+      const cur = await currentVideoId();
+      if (cur && cur === videoId && title && await uiSaveToPlaylist(title)) return { ok: true, via: 'ui' };
+    }
     throw new Error(last || 'bilinmeyen');
-  } catch (e) { console.warn('Liste düzenlenemedi', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : `Liste güncellenemedi (${String(e.message).slice(0, 80)}). Birazdan tekrar dene.` }; }
+  } catch (e) { console.warn('Liste düzenlenemedi', e?.message); return { ok: false, message: e.message === 'NOAUTH' ? 'Önce YouTube Music hesabını bağla.' : `Liste güncellenemedi (${String(e.message).slice(0, 160)}). Ayrıntı: Ayarlar → Tanılama günlüğü.` }; }
 });
 ipcMain.handle('pl:create', async (_e, { title, videoId, privacy }) => {
   try {

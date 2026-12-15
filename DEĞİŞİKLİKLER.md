@@ -1,5 +1,10 @@
 # Ritim62 – Sürüm geçmişi
 
+## 1.1.6 – 15 Aralık 2026
+- Tanılama günlüğü (Ayarlar → Tanılama günlüğü → Günlüğü aç): beğeni ve çalma listesi isteklerinin ayrıntılı kaydı.
+- Listeye ekleme reddedilirse çalan şarkı YouTube Music sayfasının kendi "Çalma listesine kaydet" menüsüyle eklenir.
+- Hata mesajlarında YouTube'un itiraz ettiği alan gösterilir.
+
 ## 1.1.5 – 15 Aralık 2026
 - Listeye eklerken alınan "HTTP 400 invalid argument" hatası giderildi: YouTube Music'in kendi ekle/çıkar komutu birebir kullanılıyor, olmazsa iki yedek biçim deneniyor.
 

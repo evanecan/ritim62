@@ -322,6 +322,7 @@ async function renderSettings(v) {
       <div class="set-row"><div><div class="h">Spotify hesabı</div><div class="d">Spotify listelerin ve beğenilerin Ritim62’de</div></div><button class="btn-sp" id="goSp">Spotify’a git</button></div>
       <span class="label-red" style="margin-top:14px">GÜNCELLEMELER</span>
       <div class="set-row"><div><div class="h">Sürüm ${esc(s.version || '')}</div><div class="d" id="updMsg">Denetlenmedi</div><div class="upd-bar" id="updBar" hidden><i></i></div></div><button class="btn-ghost" id="updBtn">Güncellemeleri denetle</button></div>
+      <div class="set-row"><div><div class="h">Tanılama günlüğü</div><div class="d">Beğeni ve çalma listesi işlemlerinin ayrıntılı kaydı. Bir şey ters giderse bu dosyayı gönder.</div></div><button class="btn-ghost" id="diagBtn">Günlüğü aç</button></div>
       ${row('autoUpdate', 'Otomatik güncelle', 'Yeni sürümleri GitHub’dan kendiliğinden indirir, kurmadan önce sorar')}
       <span class="label-red" style="margin-top:14px">KLAVYE KISAYOLLARI</span>
       <div class="keys">
@@ -341,6 +342,7 @@ async function renderSettings(v) {
   $('#reCk')?.addEventListener('click', () => openConnect('cookie'));
   $('#goSp')?.addEventListener('click', () => go('spotify'));
   $('#updBtn').onclick = () => { if (S.upd?.state === 'ready') R.update.install(); else { R.update.check(); drawUpd({ state: 'checking' }); } };
+  $('#diagBtn').onclick = () => R.diagOpen?.();
   drawUpd(await R.update.get());
 }
 
@@ -742,7 +744,7 @@ function drawPl(pls) {
   $$('.pl-row', list).forEach(b => b.onclick = async () => {
     const p = pls[+b.dataset.i]; const add = !p.has;
     b.disabled = true;
-    const r = await R.pl.toggle({ playlistId: p.id, videoId: PL.videoId, add, addEp: p.addEp || null, remEp: p.remEp || null });
+    const r = await R.pl.toggle({ playlistId: p.id, videoId: PL.videoId, add, addEp: p.addEp || null, remEp: p.remEp || null, title: p.title });
     b.disabled = false;
     if (r.ok) { p.has = add; drawPl(pls); toast(add ? `“${p.title}” listesine eklendi` : `“${p.title}” listesinden çıkarıldı`); }
     else toast(r.message);
